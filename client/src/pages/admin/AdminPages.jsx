@@ -93,6 +93,7 @@ export function AdminHome() {
 export function AdminPagesMgmt() {
   const { data, loading, reload } = useFetch(() => api.get('/admin/pages'));
   const [edit, setEdit] = useState(null); const act = useAction();
+  const [sure, setSure] = useState(null); // silme için ikinci dokunuş
   const KIND = { page: 'Sayfa', announcement: 'Duyuru', masthead: 'Künye' };
   const save = async (e) => {
     e.preventDefault();
@@ -100,7 +101,7 @@ export function AdminPagesMgmt() {
     if (await act.run(fn, 'Kaydedildi.')) { setEdit(null); reload(); }
   };
   if (loading) return <Loading />;
-  const del = async (p) => { if (confirm('Silinsin mi?') && await act.run(() => api.del(`/admin/pages/${p.id}`))) reload(); };
+  const del = async (p) => { if (sure !== p.id) { setSure(p.id); return; } setSure(null); if (await act.run(() => api.del(`/admin/pages/${p.id}`), 'Silindi.')) reload(); };
   const state = (p) => <span className={`${pill} ${p.published ? 'bg-brand-600 text-white' : 'bg-gold-100 text-gold-700 ring-1 ring-gold-200'}`}>{p.published ? 'Yayında' : 'Taslak'}</span>;
   return (
     <>
@@ -127,7 +128,7 @@ export function AdminPagesMgmt() {
                   <tr key={p.id} className="hover:bg-paper/60"><td className="td font-serif text-base font-semibold text-brand-600">{p.title}</td><td className="td">{KIND[p.kind]}</td><td className="td font-mono text-xs text-ink-soft">{p.slug}</td>
                     <td className="td">{state(p)}</td>
                     <td className="td space-x-4 whitespace-nowrap text-right"><button className={linkBtn} onClick={() => setEdit({ ...p, published: !!p.published })}>Düzenle</button>
-                      <button className={dangerBtn} onClick={() => del(p)}>Sil</button></td></tr>
+                      <button className={dangerBtn} onClick={() => del(p)}>{sure === p.id ? 'Emin misiniz? Sil' : 'Sil'}</button></td></tr>
                 ))}
               </DT>
             </div>
@@ -137,7 +138,7 @@ export function AdminPagesMgmt() {
                   <p className="font-serif text-lg font-semibold text-brand-600">{p.title}</p>
                   <p className="mt-1 text-xs text-ink-soft">{KIND[p.kind]} · <span className="font-mono">{p.slug}</span></p>
                   <div className="mt-2">{state(p)}</div>
-                  <div className="mt-3 flex gap-4"><button className={linkBtn} onClick={() => setEdit({ ...p, published: !!p.published })}>Düzenle</button><button className={dangerBtn} onClick={() => del(p)}>Sil</button></div>
+                  <div className="mt-3 flex gap-4"><button className={linkBtn} onClick={() => setEdit({ ...p, published: !!p.published })}>Düzenle</button><button className={dangerBtn} onClick={() => del(p)}>{sure === p.id ? 'Emin misiniz? Sil' : 'Sil'}</button></div>
                 </li>
               ))}
             </ul>

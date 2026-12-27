@@ -44,12 +44,12 @@ export function seedIfEmpty() {
       // --- Sayılar ---
       const i1 = Number(run("INSERT INTO issues(volume,number,year,title,status,published_at) VALUES (1,1,2025,'Açılış Sayısı','published','2025-06-15')").lastInsertRowid);
       const i2 = Number(run("INSERT INTO issues(volume,number,year,title,status,published_at) VALUES (1,2,2025,'Güz Sayısı','published','2025-12-01')").lastInsertRowid);
-      run("INSERT INTO issues(volume,number,year,title,status) VALUES (2,1,2026,'Bahar Sayısı','planned')");
+      run("INSERT INTO issues(volume,number,year,title,status) VALUES (2,1,2027,'Bahar Sayısı','planned')");
 
       // --- Yayınlanmış örnek makaleler ---
       const pub = (title, abs, kw, cat, issue, auth, doi, pages) => {
-        const r = run(`INSERT INTO articles(title,abstract,keywords,category_id,issue_id,target_issue_id,author_id,editor_id,status,doi,pages,published_at)
-          VALUES (?,?,?,?,?,?,?,?, 'published', ?, ?, datetime('now'))`, title, abs, kw, cat, issue, issue, auth, editor, doi, pages);
+        const r = run(`INSERT INTO articles(title,abstract,keywords,category_id,issue_id,target_issue_id,author_id,editor_id,status,doi,pages,body_text,published_at)
+          VALUES (?,?,?,?,?,?,?,?, 'published', ?, ?, ?, datetime('now'))`, title, abs, kw, cat, issue, issue, auth, editor, doi, pages, `Giriş\n\n${abs}\n\nBu tam metin, tanıtım amaçlı örnek içeriktir.`);
         run("INSERT INTO article_events(article_id,from_status,to_status,actor_id,note) VALUES (?, 'accepted','published',?, 'Örnek veri')", Number(r.lastInsertRowid), editor);
       };
       pub('Küçük Ölçekli Veri Kümeleri için Hafif Sınıflandırma Yaklaşımları',
@@ -84,7 +84,7 @@ export function seedIfEmpty() {
       pg('kunye', 'Künye', 'masthead', 'Künye bilgileri hazırlanıyor.');
     } else {
       pg('kunye', 'Künye', 'masthead', 'Baş Editör: Prof. Dr. Mehmet Editör\nEditör: Doç. Dr. Selin Kaya\nYayıncı: [Yayıncı Adı]\nISSN: 0000-0000');
-      pg('duyuru-cagri-2026', 'Bahar 2026 Sayısı için Makale Çağrısı', 'announcement', 'Bahar 2026 sayısı için makale gönderimleri açılmıştır. Son gönderim tarihi: 1 Mart 2026.');
+      pg('duyuru-cagri-2027', 'Bahar 2027 Sayısı için Makale Çağrısı', 'announcement', 'Bahar 2027 sayısı için makale gönderimleri açılmıştır. Son gönderim tarihi: 1 Mart 2027.');
       pg('duyuru-hakem-havuzu', 'Hakem Havuzuna Katılın', 'announcement', 'Uzmanlık alanınızla ilgili makaleleri değerlendirmek için hakem havuzumuza başvurabilirsiniz.');
     }
 

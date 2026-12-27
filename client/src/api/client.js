@@ -1,8 +1,12 @@
 // Tüm HTTP çağrıları tek yerden geçer.
 const TOKEN_KEY = 'dergi_token';
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY);
-export const setToken = (t) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));
+let memory = null; // tarayıcı depolaması kapalıysa oturum bellekte tutulur
+export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return memory; } };
+export const setToken = (t) => {
+  memory = t;
+  try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* bellekteki yeterli */ }
+};
 
 async function request(method, url, body) {
   const headers = {};
