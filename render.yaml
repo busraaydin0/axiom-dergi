@@ -1,0 +1,27 @@
+# Render Blueprint. Ücretsiz planda kayıtlar ve dosyalar yeniden başlatmada SİLİNİR.
+services:
+  - type: web
+    name: axiom-dergi
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --prefix server && npm ci --include=dev --prefix client && npm run build --prefix client
+    startCommand: npm start --prefix server
+    healthCheckPath: /api/public/journal
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL     # Render kurulumda sorar
+        sync: false
+      - key: ADMIN_PASSWORD  # en az 10 karakter; Render kurulumda sorar
+        sync: false
+    # Kalıcı kayıt için: üstteki plan satırını "0.5c-512mb" yapın, envVars'a
+    #   - key: DATA_DIR
+    #     value: /opt/render/project/src/veri
+    # ekleyin ve şu bölümü açın:
+    # disk:
+    #   name: axiom-veri
+    #   mountPath: /opt/render/project/src/veri
+    #   sizeGB: 1
