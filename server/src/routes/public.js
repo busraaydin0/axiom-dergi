@@ -24,6 +24,7 @@ r.get('/journal', h((_req, res) => {
       issues: get("SELECT COUNT(*) c FROM issues WHERE status='published'").c,
       authors: get("SELECT COUNT(DISTINCT author_id) c FROM articles WHERE status='published'").c,
     },
+    home: Object.fromEntries(['home_title', 'home_intro', 'home_about_title', 'home_about_text'].map(k => [k.slice(5), getSetting(k)])),
     categories: all('SELECT * FROM categories ORDER BY name'),
     announcements: all("SELECT slug,title,content,updated_at FROM pages WHERE kind='announcement' AND published=1 ORDER BY updated_at DESC, id DESC LIMIT 5"),
     latest: all(`${ART_SELECT} ORDER BY a.published_at DESC, a.id DESC LIMIT 6`),
@@ -75,7 +76,7 @@ r.get('/issues/:id', h((req, res) => {
   res.json({ ...i, articles: all(`${ART_SELECT} AND a.issue_id = ? ORDER BY a.pages`, i.id) });
 }));
 
-r.get('/pages', h((_req, res) => res.json(all("SELECT slug,title,kind FROM pages WHERE published=1 AND kind != 'announcement' ORDER BY id"))));
+r.get('/pages', h((_req, res) => res.json(all("SELECT slug,title,kind,in_menu,menu_order,menu_group FROM pages WHERE published=1 AND kind != 'announcement' ORDER BY menu_order, id"))));
 r.get('/pages/:slug', h((req, res) => {
   const p = get('SELECT slug,title,kind,content,updated_at FROM pages WHERE slug=? AND published=1', req.params.slug);
   if (!p) return res.status(404).json({ error: 'Sayfa bulunamadı' });

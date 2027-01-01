@@ -109,6 +109,10 @@ CREATE TABLE IF NOT EXISTS review_assignments (
   comments_to_author TEXT DEFAULT '',
   comments_to_editor TEXT DEFAULT '',
   completed_at TEXT,
+  reminded_at TEXT,                    -- yanıtsız davet için ikinci mail
+  expired_at TEXT,                     -- süresi dolan davet: status 'declined' olur, bu alan dolar
+  file_name TEXT,                      -- hakemin eklediği dosya
+  file_path TEXT,
   UNIQUE (article_id, reviewer_id, round)
 );
 
@@ -120,6 +124,9 @@ CREATE TABLE IF NOT EXISTS pages (
   kind TEXT NOT NULL DEFAULT 'page' CHECK (kind IN ('page','announcement','masthead')),
   content TEXT NOT NULL DEFAULT '',
   published INTEGER NOT NULL DEFAULT 1,
+  in_menu INTEGER NOT NULL DEFAULT 0,    -- üst menüde göster
+  menu_order INTEGER NOT NULL DEFAULT 0,
+  menu_group TEXT NOT NULL DEFAULT '',   -- aynı gruptakiler açılır menüde toplanır
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -128,10 +135,12 @@ CREATE TABLE IF NOT EXISTS mail_templates (
   key TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   subject TEXT NOT NULL,
-  body TEXT NOT NULL
+  body TEXT NOT NULL,
+  auto INTEGER NOT NULL DEFAULT 1,     -- ilgili adımda kendiliğinden gönder
+  custom INTEGER NOT NULL DEFAULT 0    -- yöneticinin eklediği, editörün elle gönderdiği şablon
 );
 
--- Simüle edilen giden mail kutusu
+-- Giden mail kutusu
 CREATE TABLE IF NOT EXISTS mail_outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   to_email TEXT NOT NULL,
@@ -139,6 +148,9 @@ CREATE TABLE IF NOT EXISTS mail_outbox (
   body TEXT NOT NULL,
   template_key TEXT,
   status TEXT NOT NULL DEFAULT 'simulated',
+  tries INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  sent_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

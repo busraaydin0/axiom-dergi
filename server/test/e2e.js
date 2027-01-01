@@ -228,6 +228,93 @@ try {
   }
   ok('Editör ve admin kendi makalesini yönetemiyor; başka editör yönetebiliyor');
 
+  // 18) Hocanın istekleri: çoklu davet, mail seçenekleri, hatırlatma, red gerekçeleri, menü, hakem dosyası
+  const { run: sql } = await import('../src/db/index.js');
+  const outbox = async (key, title) => (await call('GET', '/admin/mail-outbox', { token: admin })).data.filter(m => m.template_key === key && (!title || m.body.includes(title)));
+  const submitNew = async (title, keywords = 'enerji') => { const x = new FormData(); x.append('title', title); x.append('abstract', `${title} özeti`); x.append('keywords', keywords); x.append('body_text', 'metin'); return (await call('POST', '/author/articles', { token: yazar, form: x })).data.id; };
+  const view = async (i) => (await call('GET', `/editor/articles/${i}`, { token: editor })).data;
+  const row = async (i) => (await call('GET', '/editor/articles', { token: editor })).data.find(x => x.id === i);
+  const back = (i, col, d) => sql(`UPDATE review_assignments SET ${col}=datetime('now','-${d} days') WHERE article_id=?`, i);
+  const check = async () => (await call('POST', '/admin/run-reminders', { token: admin })).data;
+
+  const m1 = await submitNew('Çoklu davet');
+  assert.ok((await outbox('editor_new_submission', 'Çoklu davet')).length >= 1);
+  await call('POST', `/editor/articles/${m1}/start-review`, { token: editor, body: { notify_author: false } });
+  assert.equal((await outbox('review_started_author', 'Çoklu davet')).length, 0);
+  assert.equal((await call('POST', `/editor/articles/${m1}/assign`, { token: editor, body: { reviewer_ids: [] } })).status, 400);
+  assert.equal((await call('POST', `/editor/articles/${m1}/assign`, { token: editor, body: { reviewer_ids: [r1.id, 9999] } })).status, 400);
+  assert.equal((await view(m1)).assignments.length, 0); assert.equal((await view(m1)).status, 'editor_review');
+  assert.equal((await call('POST', `/editor/articles/${m1}/assign`, { token: editor, body: { reviewer_ids: [r1.id, r2.id], notify_author: true } })).data.count, 2);
+  const inv1 = await outbox('reviewer_invitation', 'Çoklu davet');
+  assert.equal(inv1.length, 2); assert.ok(inv1[0].body.includes('Çoklu davet özeti') && inv1[0].body.includes('/panel/hakem/'));
+  assert.equal((await outbox('sent_to_reviewers_author', 'Çoklu davet')).length, 1);
+  ok('Birden fazla hakem tek seferde davet ediliyor; biri geçersizse hiçbiri gitmiyor; yazara mail seçimli');
+
+  const asgOf = async (t, i) => (await call('GET', '/reviewer/assignments', { token: t })).data.find(x => x.article_id === i).id;
+  const k1 = await asgOf(hakem, m1);
+  await call('POST', `/reviewer/assignments/${k1}/respond`, { token: hakem, body: { accept: true } });
+  assert.equal((await outbox('invitation_accepted_editor', 'Çoklu davet')).length, 1);
+  const c1 = await row(m1); assert.deepEqual([c1.reviews_sent, c1.reviews_accepted, c1.reviews_waiting], [2, 1, 1]);
+  const rfm = new FormData(); rfm.append('score', '8'); rfm.append('recommendation', 'accept'); rfm.append('comments_to_author', 'İyi'); rfm.append('file', new Blob(['duzeltme']), 'Ahmet Hakem notları.docx');
+  assert.equal((await call('POST', `/reviewer/assignments/${k1}/review`, { token: hakem, form: rfm })).status, 200);
+  const av = (await call('GET', `/author/articles/${m1}`, { token: yazar })).data;
+  assert.ok(!JSON.stringify(av).includes('Ahmet')); assert.match(av.reviews[0].file_name, /^hakem-degerlendirmesi-\d+\.docx$/);
+  const af = await raw(`/author/articles/${m1}/reviews/${av.reviews[0].id}/file`, yazar);
+  assert.equal(await af.text(), 'duzeltme'); assert.ok(!decodeURIComponent(af.headers.get('content-disposition')).includes('Ahmet'));
+  assert.equal(await (await raw(`/editor/articles/${m1}/assignments/${k1}/file`, editor)).text(), 'duzeltme');
+  assert.equal((await raw(`/author/articles/${m1}/reviews/${av.reviews[0].id}/file`, hakem)).status, 404);
+  ok('Hakem düzeltme dosyası ekleyebiliyor; yazar tarafsız adla indiriyor');
+
+  assert.deepEqual(await check(), { reminded: 0, expired: 0 });
+  const m2 = await submitNew('Yanıtsız davet');
+  await call('POST', `/editor/articles/${m2}/start-review`, { token: editor, body: {} });
+  await call('POST', `/editor/articles/${m2}/assign`, { token: editor, body: { reviewer_ids: [r1.id], notify_author: false } });
+  assert.equal((await outbox('sent_to_reviewers_author', 'Yanıtsız davet')).length, 0);
+  back(m2, 'invited_at', 8);
+  assert.deepEqual(await check(), { reminded: 1, expired: 0 }); assert.deepEqual(await check(), { reminded: 0, expired: 0 });
+  assert.equal((await outbox('reviewer_reminder', 'Yanıtsız davet')).length, 1);
+  back(m2, 'reminded_at', 8);
+  assert.deepEqual(await check(), { reminded: 0, expired: 1 });
+  const e2 = await view(m2); assert.equal(e2.status, 'editor_review'); assert.ok(e2.assignments[0].expired_at);
+  assert.equal((await row(m2)).reviews_expired, 1); assert.equal((await row(m2)).reviews_declined, 0);
+  assert.equal((await outbox('invitation_expired_editor', 'Yanıtsız davet')).length, 1);
+  assert.equal((await call('POST', `/reviewer/assignments/${await asgOf(hakem, m2)}/respond`, { token: hakem, body: { accept: true } })).status, 409);
+  ok('Yanıtsız davet: 1 hafta sonra hatırlatma, 1 hafta daha geçince davet kapanıyor ve editöre mail gidiyor');
+
+  assert.equal((await call('PUT', '/admin/settings', { token: admin, body: { invite_remind_days: '-1' } })).status, 400);
+  await call('PUT', '/admin/settings', { token: admin, body: { auto_reassign: 'açık' } });
+  await call('POST', `/editor/articles/${m2}/assign`, { token: editor, body: { reviewer_ids: [(await call('GET', '/editor/reviewers', { token: editor })).data.find(x => x.full_name.includes('Burak')).id] } });
+  back(m2, 'invited_at', 8); await check(); back(m2, 'reminded_at', 8); await check();
+  const e3 = await view(m2); assert.equal(e3.status, 'reviewer_assigned'); assert.ok(e3.assignments.at(-1).reviewer_name.includes('Zeynep')); // uzmanlığı enerji
+  await call('PUT', '/admin/settings', { token: admin, body: { auto_reassign: 'kapalı' } });
+  ok('Otomatik yönlendirme açıkken sıradaki uygun hakem davet ediliyor');
+
+  const o = (await call('GET', '/editor/options', { token: editor })).data;
+  assert.ok(o.reject_reasons.some(x => x.label.startsWith('Benzerlik') && x.text.endsWith('.')));
+  assert.equal((await call('POST', `/editor/articles/${m2}/decision`, { token: editor, body: { decision: 'reject', note: o.reject_reasons[0].text, notify_author: false } })).data.status, 'rejected');
+  assert.equal((await outbox('decision_reject', 'Yanıtsız davet')).length, 0);
+  const m3 = await submitNew('Doğrudan ret');
+  assert.equal((await call('POST', `/editor/articles/${m3}/decision`, { token: editor, body: { decision: 'reject', note: 'Kapsam dışı' } })).data.status, 'rejected');
+  ok('Editör hakeme göndermeden reddedebiliyor; hazır gerekçeler geliyor');
+
+  const tp = (await call('POST', '/admin/mail-templates', { token: admin, body: { name: 'Özel', subject: 'Özel konu', body: 'Sayın {{name}}: {{article_title}}' } })).data;
+  assert.equal(tp.custom, 1);
+  assert.equal((await call('POST', `/editor/articles/${m1}/mail`, { token: editor, body: { template_key: tp.key, to: 'author' } })).status, 201);
+  assert.equal((await outbox(tp.key, 'Çoklu davet')).length, 1);
+  assert.equal((await call('DELETE', '/admin/mail-templates/decision_accept', { token: admin })).status, 400);
+  assert.equal((await call('DELETE', `/admin/mail-templates/${tp.key}`, { token: admin })).status, 200);
+  const rt = (await call('GET', '/admin/mail-templates', { token: admin })).data.find(t => t.key === 'editor_new_submission');
+  await call('PUT', `/admin/mail-templates/${rt.key}`, { token: admin, body: { ...rt, auto: false } });
+  await submitNew('Otomatik kapalı'); assert.equal((await outbox(rt.key, 'Otomatik kapalı')).length, 0);
+  ok('Yeni mail şablonu eklenip gönderiliyor; otomatik gönderim kapatılabiliyor');
+
+  await call('POST', '/admin/pages', { token: admin, body: { slug: 'politikalar', title: 'Politikalar', content: 'x', in_menu: true, menu_order: -1, menu_group: 'Hakkında' } });
+  const mp = (await call('GET', '/public/pages')).data; assert.equal(mp[0].slug, 'politikalar'); assert.equal(mp[0].menu_group, 'Hakkında');
+  assert.deepEqual(mp.filter(p => p.in_menu).map(p => p.slug), ['politikalar', 'hakkinda', 'amac-kapsam', 'kunye', 'yazar-rehberi', 'dizinler']);
+  await call('PUT', '/admin/settings', { token: admin, body: { home_title: 'Yeni başlık' } });
+  assert.equal((await call('GET', '/public/journal')).data.home.title, 'Yeni başlık');
+  ok('Yönetici menüyü ve ana sayfa yazılarını düzenleyebiliyor');
+
   let last; for (let i = 0; i < 11; i++) last = await call('POST', '/auth/login', { body: { email: 'aday@ornek.org', password: 'yanlis' } });
   assert.equal(last.status, 429);
   ok('Hatalı giriş denemeleri sınırlandı');

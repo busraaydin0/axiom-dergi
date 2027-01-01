@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { ASSIGN_STATUS, RECOMMENDATION, fmtDate } from '../../api/constants';
 import { Alert, Empty, Loading, useAction, useFetch } from '../../components/ui';
 import { DownloadButton } from '../../components/Versions';
+import { useConfirm } from '../../components/Confirm';
 
 // --- Hakem paneline özgü görsel yardımcılar (ortak bileşenlere dokunulmaz) ---
 const TONE = {
@@ -102,13 +103,23 @@ export function ReviewerDetail() {
   const { id } = useParams();
   const { data: a, loading, reload } = useFetch(() => api.get(`/reviewer/assignments/${id}`), [id], { live: true });
   const act = useAction();
+  const [confirm, dialog] = useConfirm();
+  const [file, setFile] = useState(null);
   const [f, setF] = useState({ score: 7, recommendation: 'minor_revision', comments_to_author: '', comments_to_editor: '' });
   if (loading || !a) return <Loading />;
-  const respond = async (accept) => { if (await act.run(() => api.post(`/reviewer/assignments/${id}/respond`, { accept }), accept ? 'Davet kabul edildi.' : 'Davet reddedildi.')) reload(); };
-  const submit = async (e) => { e.preventDefault(); if (await act.run(() => api.post(`/reviewer/assignments/${id}/review`, f), 'Değerlendirme gönderildi.')) reload(); };
+  const respond = async (accept) => { if (!accept && !(await confirm({ title: 'Daveti reddetmek istediğinize emin misiniz?', ok: 'Evet, reddet', danger: true, math: false, body: <p>Editöre bilgi verilecek. Bu yanıt sonradan değiştirilemez.</p> }))) return; if (await act.run(() => api.post(`/reviewer/assignments/${id}/respond`, { accept }), accept ? 'Davet kabul edildi.' : 'Davet reddedildi.')) reload(); };
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!(await confirm({ title: 'Değerlendirmeyi göndermek istediğinize emin misiniz?', ok: 'Evet, gönder', body: <p>Öneriniz: <b>{RECOMMENDATION[f.recommendation]}</b>, puanınız: <b>{f.score}/10</b>{file && <>, ek dosya: <b>{file.name}</b></>}. Gönderdikten sonra değiştiremezsiniz.</p> }))) return;
+    const fd = new FormData();
+    Object.entries(f).forEach(([k, v]) => fd.append(k, v));
+    if (file) fd.append('file', file);
+    if (await act.run(() => api.post(`/reviewer/assignments/${id}/review`, fd), 'Değerlendirme gönderildi.')) reload();
+  };
 
   return (
     <>
+      {dialog}
       <Link to="/panel/hakem" className="text-link text-sm">← İstekler</Link>
       <div className="mt-4"><Header eyebrow={`Tur ${a.round}`} title={a.title} sub={`Son tarih: ${fmtDate(a.due_date)}`} action={<Badge status={a.status} />} /></div>
       <div className="space-y-6">
@@ -146,6 +157,7 @@ export function ReviewerDetail() {
                 <F id="recommendation" label="Öneri"><select id="recommendation" name="recommendation" className="input" value={f.recommendation} onChange={e => setF({ ...f, recommendation: e.target.value })}>{Object.entries(RECOMMENDATION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></F>
                 <F id="comments_to_author" label="Yazara yorumlar" hint="Yazara anonim olarak iletilir"><textarea id="comments_to_author" name="comments_to_author" required rows={8} className="input" value={f.comments_to_author} onChange={e => setF({ ...f, comments_to_author: e.target.value })} /></F>
                 <F id="comments_to_editor" label="Editöre gizli not" hint="Yazar görmez"><textarea id="comments_to_editor" name="comments_to_editor" rows={4} className="input" value={f.comments_to_editor} onChange={e => setF({ ...f, comments_to_editor: e.target.value })} /></F>
+                <F id="review_file" label="Düzeltme dosyası (isteğe bağlı)" hint="Üzerinde düzeltme yaptığınız dosya. Yazar da görür; dosyada adınız geçmesin. En fazla 10 MB."><input id="review_file" name="file" type="file" accept=".pdf,.doc,.docx,.odt,.txt,.md,.tex" className="input" onChange={e => setFile(e.target.files[0] || null)} /></F>
                 <button className="btn-primary btn-lg w-full" disabled={act.busy}>{act.busy ? 'Gönderiliyor…' : 'Değerlendirmeyi gönder'}</button>
               </form>
             )}
@@ -154,6 +166,7 @@ export function ReviewerDetail() {
               <Section title="Gönderdiğiniz değerlendirme">
                 <p className="text-sm font-medium text-brand-600">Öneri: {RECOMMENDATION[a.recommendation]} · Puan: {a.score}/10</p>
                 <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-soft">{a.comments_to_author}</p>
+                {a.review_file && <p className="mt-3 text-sm text-ink-soft">Eklediğiniz dosya: {a.review_file}</p>}
               </Section>
             )}
 

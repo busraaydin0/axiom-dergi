@@ -14,7 +14,14 @@ export const need = (obj, fields) => {
 };
 
 // Bu turdaki hakem davetlerinin yanıt sayıları (a = articles takma adı)
-const cnt = (st, name) => `(SELECT COUNT(*) FROM review_assignments ra WHERE ra.article_id=a.id AND ra.round=a.version AND ra.status IN (${st})) AS ${name}`;
-export const RESPONSE_COUNTS = [cnt("'declined'", 'reviews_declined'), cnt("'accepted','completed'", 'reviews_accepted'), cnt("'invited'", 'reviews_waiting')].join(',\n');
+const cnt = (st, name) => `(SELECT COUNT(*) FROM review_assignments ra WHERE ra.article_id=a.id AND ra.round=a.version AND ${st}) AS ${name}`;
+export const RESPONSE_COUNTS = [
+  cnt('1', 'reviews_sent'),
+  cnt("ra.status='declined' AND ra.expired_at IS NULL", 'reviews_declined'),
+  cnt("ra.status='declined' AND ra.expired_at IS NOT NULL", 'reviews_expired'),
+  cnt("ra.status IN ('accepted','completed')", 'reviews_accepted'),
+  cnt("ra.status='invited'", 'reviews_waiting'),
+  cnt("ra.status='completed'", 'reviews_completed'),
+].join(',\n');
 
-export const SECRET_KEYS = ['smtp_password', 'crossref_password', 'zenodo_token'];
+export const SECRET_KEYS = ['smtp_password', 'brevo_api_key', 'crossref_password', 'zenodo_token'];
