@@ -2,3 +2,4 @@
 2) Windows: baslat.bat, Mac: baslat.command dosyasina cift tiklayin (ilk seferde paket kurulumu birkac dakika surer).
 3) Tarayici otomatik acilir: http://localhost:5173
 Demo hesaplar (sifre demo1234): yazar@ornek.org, hakem1@ornek.org, editor@ornek.org, admin@ornek.org
+4) Eski surumdeki kayitlari tasimak icin: sistem kapaliyken eski-kayitlari-tasi.bat (Mac: .command) dosyasina cift tiklayin.

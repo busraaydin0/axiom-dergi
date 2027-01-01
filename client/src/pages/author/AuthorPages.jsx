@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api/client';
-import { STATUS, STATUS_FLOW, RECOMMENDATION, fmtDate, fmtDateTime } from '../../api/constants';
+import { ASSIGN_STATUS, STATUS, STATUS_FLOW, responseText, RECOMMENDATION, fmtDate, fmtDateTime } from '../../api/constants';
 import { Alert, Empty, Loading, useAction, useFetch } from '../../components/ui';
 import { Versions } from '../../components/Versions';
 
@@ -19,6 +19,13 @@ const TONE = {
 const Badge = ({ status }) => (
   <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${TONE[status] || 'bg-gray-100 text-gray-700'}`}>{STATUS[status]?.label || status}</span>
 );
+const ATONE = {
+  invited: 'bg-gold-100 text-gold-700 ring-1 ring-gold-200',
+  accepted: 'bg-brand-100 text-brand-700',
+  declined: 'bg-accent-600/10 text-accent-600',
+  completed: 'bg-emerald-50 text-emerald-800',
+};
+const Responses = ({ a }) => (responseText(a) && a.status !== 'published' ? <p className="mt-1 text-xs text-ink-soft">{responseText(a)}</p> : null);
 
 const Header = ({ eyebrow, title, sub, action }) => (
   <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
@@ -49,7 +56,7 @@ function F({ id, label, hint, children }) {
 }
 
 export function AuthorList() {
-  const { data, loading } = useFetch(() => api.get('/author/articles'));
+  const { data, loading } = useFetch(() => api.get('/author/articles'), [], { live: true });
   if (loading) return <Loading />;
   const list = data || [];
   const inProcess = list.filter(a => ['submitted', 'editor_review', 'reviewer_assigned', 'under_review'].includes(a.status)).length;
@@ -82,7 +89,7 @@ export function AuthorList() {
                   <tr key={a.id} className="hover:bg-paper/60">
                     <td className="td max-w-md font-medium"><Link to={`/panel/yazar/${a.id}`} className="font-serif text-base text-brand-600 hover:text-accent-600">{a.title}</Link></td>
                     <td className="td text-ink-soft">{a.category || '—'}</td>
-                    <td className="td"><Badge status={a.status} /></td>
+                    <td className="td"><Badge status={a.status} /><Responses a={a} /></td>
                     <td className="td">v{a.version}</td>
                     <td className="td whitespace-nowrap text-ink-soft">{fmtDate(a.updated_at)}</td>
                   </tr>
@@ -94,7 +101,7 @@ export function AuthorList() {
             {list.map(a => (
               <li key={a.id} className="card">
                 <Link to={`/panel/yazar/${a.id}`} className="font-serif text-lg font-semibold leading-snug text-brand-600">{a.title}</Link>
-                <div className="mt-2"><Badge status={a.status} /></div>
+                <div className="mt-2"><Badge status={a.status} /><Responses a={a} /></div>
                 <p className="mt-2 text-xs text-ink-soft">{a.category || '—'} · v{a.version} · {fmtDate(a.updated_at)}</p>
               </li>
             ))}
@@ -167,7 +174,7 @@ function Stepper({ status }) {
 
 export function AuthorDetail() {
   const { id } = useParams();
-  const { data: a, loading, reload } = useFetch(() => api.get(`/author/articles/${id}`), [id]);
+  const { data: a, loading, reload } = useFetch(() => api.get(`/author/articles/${id}`), [id], { live: true });
   const act = useAction();
   const [rev, setRev] = useState({ response_note: '', body_text: '' });
   const [file, setFile] = useState(null);
@@ -192,6 +199,16 @@ export function AuthorDetail() {
             {a.status === 'rejected' && <p className="mt-3 rounded-md bg-accent-600/10 px-3 py-2 text-sm text-accent-600">Bu makale reddedilmiştir.</p>}
           </Section>
 
+          {a.invitations.length > 0 && (
+            <Section title="Hakem yanıtları" hint="(kimlikler gizli)">
+              <ul className="space-y-2">{a.invitations.map(x => (
+                <li key={`${x.label}-${x.round}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-paper px-4 py-3 text-sm">
+                  <span className="font-medium text-brand-600">{x.label} <span className="text-xs font-normal text-ink-soft">· Tur {x.round}{x.responded_at ? ` · ${fmtDate(x.responded_at)}` : ''}</span></span>
+                  <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${ATONE[x.status]}`}>{x.status === 'invited' ? 'Yanıt bekleniyor' : ASSIGN_STATUS[x.status].label}</span>
+                </li>))}</ul>
+            </Section>
+          )}
+
           {a.decision_note && ['revision', 'accepted', 'rejected'].includes(a.status) && (
             <section className="card border-l-4 border-l-gold bg-gold-100/40"><h2 className="font-serif text-lg font-semibold text-brand-600">Editör kararı / notu</h2><p className="mt-2 whitespace-pre-line text-sm leading-relaxed">{a.decision_note}</p></section>
           )}
@@ -215,7 +232,7 @@ export function AuthorDetail() {
           {a.reviews.length > 0 && (
             <Section title="Hakem değerlendirmeleri" hint="(çift kör: kimlikler gizli)">
               <div className="space-y-4">{a.reviews.map(r => (
-                <div key={r.label} className="rounded-lg border border-gray-200 bg-paper p-4 text-sm"><p className="font-medium text-brand-600">{r.label} · Öneri: {RECOMMENDATION[r.recommendation]} · Puan: {r.score}/10</p><p className="mt-2 whitespace-pre-line leading-relaxed text-ink-soft">{r.comments_to_author}</p></div>
+                <div key={`${r.label}-${r.round}`} className="rounded-lg border border-gray-200 bg-paper p-4 text-sm"><p className="font-medium text-brand-600">{r.label} · Öneri: {RECOMMENDATION[r.recommendation]} · Puan: {r.score}/10</p><p className="mt-2 whitespace-pre-line leading-relaxed text-ink-soft">{r.comments_to_author}</p></div>
               ))}</div>
             </Section>
           )}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../../api/client';
-import { ASSIGN_STATUS, RECOMMENDATION, STATUS, fmtDate, fmtDateTime } from '../../api/constants';
+import { ASSIGN_STATUS, RECOMMENDATION, STATUS, fmtDate, fmtDateTime, responseText } from '../../api/constants';
 import { Alert, Empty, Loading, useAction, useFetch } from '../../components/ui';
 import { Versions } from '../../components/Versions';
 
@@ -28,7 +28,9 @@ const ABadge = ({ status }) => <span className={`${pill} ${ATONE[status] || 'bg-
 
 // Editörün işlem yapması gereken makaleler (yalnızca mevcut durum verisinden türetilir)
 const needsAction = (a) => ['submitted', 'editor_review', 'accepted'].includes(a.status) || (a.status === 'under_review' && a.reviews_total > 0 && a.reviews_done === a.reviews_total);
-const actionHint = (a) => (a.status === 'submitted' ? 'İncelemeye alın' : a.status === 'editor_review' ? 'Hakem atayın / karar verin' : a.status === 'accepted' ? 'Sayıya ekleyip yayınlayın' : 'Tüm değerlendirmeler tamam');
+const actionHint = (a) => (a.status === 'submitted' ? 'İncelemeye alın' : a.status === 'editor_review' ? (a.reviews_declined ? 'Hakem daveti reddetti; yeni hakem atayın' : 'Hakem atayın / karar verin') : a.status === 'accepted' ? 'Sayıya ekleyip yayınlayın' : 'Tüm değerlendirmeler tamam');
+const reviewerText = (a) => (a.reviews_total ? `${a.reviews_done}/${a.reviews_total} tamam` : '');
+const Responses = ({ a }) => (responseText(a) && a.status !== 'published' ? <p className="mt-1 text-xs text-ink-soft">{responseText(a)}</p> : null);
 
 const Header = ({ eyebrow, title, sub, action }) => (
   <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-6">
@@ -52,7 +54,7 @@ const ActionTag = ({ children }) => <span className="inline-flex items-center ga
 
 export function EditorQueue() {
   const [status, setStatus] = useState('');
-  const { data, loading } = useFetch(() => api.get(`/editor/articles${status ? `?status=${status}` : ''}`), [status]);
+  const { data, loading } = useFetch(() => api.get(`/editor/articles${status ? `?status=${status}` : ''}`), [status], { live: true });
   const list = data || [];
   const stats = [
     ['İşlem bekleyen', list.filter(needsAction).length],
@@ -84,11 +86,11 @@ export function EditorQueue() {
                   <tr key={a.id} className={`hover:bg-paper/60 ${needsAction(a) ? 'bg-gold-100/30' : ''}`}>
                     <td className={`td max-w-md border-l-2 font-medium ${needsAction(a) ? 'border-l-accent-600' : 'border-l-transparent'}`}>
                       <Link to={`/panel/editor/${a.id}`} className="font-serif text-base text-brand-600 hover:text-accent-600">{a.title}</Link>
-                      {needsAction(a) && <div className="mt-1"><ActionTag>{actionHint(a)}</ActionTag></div>}
+                      {needsAction(a) && <div className="mt-1"><Link to={`/panel/editor/${a.id}`} className="hover:underline"><ActionTag>{actionHint(a)}</ActionTag></Link></div>}
                     </td>
                     <td className="td text-ink-soft">{a.author_name}</td>
-                    <td className="td"><Badge status={a.status} /></td>
-                    <td className="td whitespace-nowrap text-ink-soft">{a.reviews_total ? `${a.reviews_done}/${a.reviews_total} tamam` : '—'}</td>
+                    <td className="td"><Badge status={a.status} /><Responses a={a} /></td>
+                    <td className="td whitespace-nowrap text-ink-soft">{reviewerText(a) || '—'}</td>
                     <td className="td whitespace-nowrap text-ink-soft">{fmtDate(a.updated_at)}</td>
                   </tr>
                 ))}
@@ -100,8 +102,8 @@ export function EditorQueue() {
               <li key={a.id} className={`card ${needsAction(a) ? 'border-l-4 border-l-accent-600' : ''}`}>
                 <Link to={`/panel/editor/${a.id}`} className="font-serif text-lg font-semibold leading-snug text-brand-600">{a.title}</Link>
                 <p className="mt-1 text-sm text-ink-soft">{a.author_name}</p>
-                <div className="mt-2 flex flex-wrap items-center gap-2"><Badge status={a.status} />{needsAction(a) && <ActionTag>{actionHint(a)}</ActionTag>}</div>
-                <p className="mt-2 text-xs text-ink-soft">{a.reviews_total ? `Hakem: ${a.reviews_done}/${a.reviews_total} tamam · ` : ''}{fmtDate(a.updated_at)}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2"><Badge status={a.status} />{needsAction(a) && <ActionTag>{actionHint(a)}</ActionTag>}</div><Responses a={a} />
+                <p className="mt-2 text-xs text-ink-soft">{reviewerText(a) ? `Hakem: ${reviewerText(a)} · ` : ''}{fmtDate(a.updated_at)}</p>
               </li>
             ))}
           </ul>
@@ -113,19 +115,22 @@ export function EditorQueue() {
 
 export function EditorDetail() {
   const { id } = useParams();
-  const { data: a, loading, reload } = useFetch(() => api.get(`/editor/articles/${id}`), [id]);
-  const { data: reviewers } = useFetch(() => api.get(`/editor/reviewers?article_id=${id}`), [id, a?.status]);
+  const { data: a, loading, error, reload } = useFetch(() => api.get(`/editor/articles/${id}`), [id], { live: true });
+  const { data: reviewers } = useFetch(() => api.get(`/editor/reviewers?article_id=${id}`), [id, a?.status, a?.assignments?.length]);
   const { data: issues } = useFetch(() => api.get('/editor/issues'));
   const act = useAction();
   const [rid, setRid] = useState(''); const [due, setDue] = useState('');
   const [note, setNote] = useState(''); const [issueId, setIssueId] = useState(''); const [pages, setPages] = useState('');
+  if (error && !a) return <Empty>{error}</Empty>;
   if (loading || !a) return <Loading />;
   const doIt = async (fn, msg) => { if (await act.run(fn, msg)) reload(); };
   const canAssign = ['editor_review', 'reviewer_assigned', 'under_review'].includes(a.status);
   const canDecide = ['editor_review', 'under_review'].includes(a.status);
   const assignedIds = a.assignments.filter(x => x.round === a.version).map(x => x.reviewer_id);
+  const needReviewer = a.status === 'editor_review';
+  const declined = a.assignments.filter(x => x.round === a.version && x.status === 'declined').map(x => x.reviewer_name);
   const reviewed = a.assignments.some(x => x.status === 'completed');
-  const hasAction = a.status === 'submitted' || canDecide || a.status === 'accepted';
+  const hasAction = a.status === 'submitted' || canAssign || a.status === 'accepted';
 
   return (
     <>
@@ -140,6 +145,27 @@ export function EditorDetail() {
               <h2 className="font-serif text-lg font-semibold text-brand-600">İşlem gerekli</h2>
               <p className="mt-2 text-sm leading-relaxed">Yeni gönderim. Editör incelemesini başlatın.</p>
               <button className="btn-primary mt-4 w-full" disabled={act.busy} onClick={() => doIt(() => api.post(`/editor/articles/${id}/start-review`, {}), 'Editör incelemesi başladı.')}>İncelemeye al</button>
+            </section>
+          )}
+
+          {canAssign && (
+            <section className={`card space-y-4 ${needReviewer ? 'border-l-4 border-l-accent-600 bg-gold-100/40' : 'border-t-2 border-t-gold'}`}>
+              <h2 className="font-serif text-lg font-semibold text-brand-600">{needReviewer ? (declined.length ? 'Yeni hakem atayın' : 'Hakem atayın') : 'Ek hakem ata'}</h2>
+              {needReviewer && declined.length > 0 && <p className="text-sm leading-relaxed"><b>{declined.join(', ')}</b> daveti reddetti. Makaleyi başka bir hakeme gönderin.</p>}
+              <div><label htmlFor="reviewer_id" className="label">Hakem</label><select id="reviewer_id" name="reviewer_id" className="input" value={rid} onChange={e => setRid(e.target.value)}><option value="">Hakem seçin…</option>
+                {reviewers?.filter(r => !assignedIds.includes(r.id)).map(r => <option key={r.id} value={r.id}>{r.full_name} — {r.expertise || 'uzmanlık yok'}{r.match ? ` ★${r.match}` : ''} (açık: {r.open_load})</option>)}</select></div>
+              <div><label htmlFor="due_date" className="label">Son tarih</label><input id="due_date" name="due_date" type="date" className="input" value={due} onChange={e => setDue(e.target.value)} /><p className="mt-1 text-xs text-ink-soft">Boş bırakılırsa 21 gün verilir.</p></div>
+              <button className="btn-primary w-full" disabled={!rid || act.busy} onClick={() => doIt(async () => { const r = await api.post(`/editor/articles/${id}/assign`, { reviewer_id: Number(rid), due_date: due || undefined }); setRid(''); setDue(''); return r; }, 'Hakem atandı ve davet maili simüle edildi.')}>Hakeme gönder</button>
+              {needReviewer && declined.length > 0 && (
+                <div className="space-y-2 border-t border-gray-200 pt-4">
+                  {a.decline_notified ? <p className="text-sm text-ink-soft">✓ Hakem reddi yazara bildirildi.</p> : (
+                    <>
+                      <p className="text-xs text-ink-soft">Yazara, hakem adı verilmeden davetin reddedildiği bildirilir.</p>
+                      <button className="btn-ghost w-full justify-center" disabled={act.busy} onClick={() => doIt(() => api.post(`/editor/articles/${id}/notify-decline`), 'Hakem reddi yazara bildirildi.')}>Reddi yazara bildir</button>
+                    </>
+                  )}
+                </div>
+              )}
             </section>
           )}
 
@@ -205,16 +231,6 @@ export function EditorDetail() {
                   {x.status === 'completed' && <div className="mt-3 space-y-2 border-t border-gray-200 pt-3"><p>Öneri: <b>{RECOMMENDATION[x.recommendation]}</b> · Puan: <b>{x.score}/10</b></p><p className="whitespace-pre-line leading-relaxed text-ink-soft"><b>Yazara:</b> {x.comments_to_author}</p>{x.comments_to_editor && <p className="whitespace-pre-line leading-relaxed text-ink-soft"><b>Editöre gizli:</b> {x.comments_to_editor}</p>}</div>}
                 </div>))}</div>
             ) : <p className="text-sm text-ink-soft">Henüz hakem atanmadı.</p>}
-            {canAssign && (
-              <div className="mt-5 border-t border-gray-200 pt-4">
-                <p className="mb-3 text-sm font-medium text-brand-600">Hakem ata</p>
-                <div className="grid gap-3 md:grid-cols-[1fr_160px_auto]">
-                  <div><label htmlFor="reviewer_id" className="sr-only">Hakem</label><select id="reviewer_id" name="reviewer_id" className="input" value={rid} onChange={e => setRid(e.target.value)}><option value="">Hakem seçin…</option>
-                    {reviewers?.filter(r => !assignedIds.includes(r.id)).map(r => <option key={r.id} value={r.id}>{r.full_name} — {r.expertise || 'uzmanlık yok'}{r.match ? ` ★${r.match}` : ''} (açık: {r.open_load})</option>)}</select></div>
-                  <div><label htmlFor="due_date" className="sr-only">Son tarih</label><input id="due_date" name="due_date" type="date" className="input" value={due} onChange={e => setDue(e.target.value)} title="Son tarih" /></div>
-                  <button className="btn-primary" disabled={!rid || act.busy} onClick={() => doIt(() => api.post(`/editor/articles/${id}/assign`, { reviewer_id: Number(rid), due_date: due || undefined }), 'Hakem atandı ve davet maili simüle edildi.')}>Ata</button>
-                </div>
-              </div>)}
           </Section>
 
           <Section title="Süreç geçmişi">

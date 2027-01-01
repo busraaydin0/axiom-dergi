@@ -13,4 +13,8 @@ export const need = (obj, fields) => {
   }
 };
 
+// Bu turdaki hakem davetlerinin yanıt sayıları (a = articles takma adı)
+const cnt = (st, name) => `(SELECT COUNT(*) FROM review_assignments ra WHERE ra.article_id=a.id AND ra.round=a.version AND ra.status IN (${st})) AS ${name}`;
+export const RESPONSE_COUNTS = [cnt("'declined'", 'reviews_declined'), cnt("'accepted','completed'", 'reviews_accepted'), cnt("'invited'", 'reviews_waiting')].join(',\n');
+
 export const SECRET_KEYS = ['smtp_password', 'crossref_password', 'zenodo_token'];

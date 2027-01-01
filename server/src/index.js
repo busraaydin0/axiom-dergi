@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import multer from 'multer';
 import { getSetting, setSetting } from './db/index.js';
-import { seedIfEmpty } from './db/seed.js';
+import { ensureTemplates, seedIfEmpty } from './db/seed.js';
 import { loadUser } from './middleware/auth.js';
 import { STATUS_LABELS, TRANSITIONS } from './services/stateMachine.js';
 import authRoutes from './routes/auth.js';
@@ -20,6 +20,7 @@ const clientDist = process.env.CLIENT_DIST || path.join(path.dirname(fileURLToPa
 
 export function createApp() {
   seedIfEmpty();
+  ensureTemplates();
   // DOI kayıtları gerçek site adresini göstersin (admin panelinden elle girilen adrese dokunmaz).
   const url = process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL;
   if (url && getSetting('site_url').startsWith('http://localhost')) setSetting('site_url', url);

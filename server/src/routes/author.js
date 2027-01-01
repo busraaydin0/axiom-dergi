@@ -5,7 +5,7 @@ import { requireRole } from '../middleware/auth.js';
 import { transition, httpError } from '../services/stateMachine.js';
 import { sendTemplateMail } from '../services/mailService.js';
 import { UPLOAD_DIR, sendUpload } from '../services/files.js';
-import { h, need } from './util.js';
+import { h, need, RESPONSE_COUNTS } from './util.js';
 
 const upload = multer({
   dest: UPLOAD_DIR,
@@ -26,7 +26,7 @@ const r = Router();
 r.use(requireRole('author'));
 
 r.get('/articles', h((req, res) => {
-  res.json(all(`SELECT a.id,a.title,a.status,a.version,a.submitted_at,a.updated_at,a.doi,c.name AS category
+  res.json(all(`SELECT a.id,a.title,a.status,a.version,a.submitted_at,a.updated_at,a.doi,c.name AS category,${RESPONSE_COUNTS}
     FROM articles a LEFT JOIN categories c ON c.id=a.category_id
     WHERE a.author_id=? ORDER BY a.updated_at DESC, a.id DESC`, req.user.id));
 }));
@@ -56,12 +56,16 @@ r.get('/articles/:id', h((req, res) => {
   if (!a) throw httpError(404, 'Makale bulunamadı');
   delete a.file_path;
   // Çift kör: hakem kimliği ve editöre özel notlar yazara gösterilmez.
-  const reviews = all(`SELECT round, recommendation, score, comments_to_author, completed_at
-    FROM review_assignments WHERE article_id=? AND status='completed' ORDER BY id`, a.id)
-    .map((x, i) => ({ ...x, label: `Hakem ${i + 1}` }));
+  const rows = all(`SELECT reviewer_id, status, responded_at, round, recommendation, score, comments_to_author, completed_at
+    FROM review_assignments WHERE article_id=? ORDER BY id`, a.id);
+  const order = [...new Set(rows.map(x => x.reviewer_id))]; // aynı hakem her turda aynı numarayı alır
+  const named = rows.map(({ reviewer_id, ...x }) => ({ ...x, label: `Hakem ${order.indexOf(reviewer_id) + 1}` }));
+  const invitations = named.map(({ label, round, status, responded_at }) => ({ label, round, status, responded_at }));
+  const reviews = named.filter(x => x.status === 'completed')
+    .map(({ label, round, recommendation, score, comments_to_author, completed_at }) => ({ label, round, recommendation, score, comments_to_author, completed_at }));
   const events = all(`SELECT e.from_status,e.to_status,e.note,e.created_at FROM article_events e WHERE e.article_id=? ORDER BY e.id`, a.id);
   const versions = all('SELECT version,file_name,created_at FROM article_versions WHERE article_id=? ORDER BY version DESC', a.id);
-  res.json({ ...a, reviews, events, versions });
+  res.json({ ...a, invitations, reviews, events, versions });
 }));
 
 r.get('/articles/:id/versions/:version/file', h((req, res) => {
