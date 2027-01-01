@@ -7,6 +7,11 @@ const hash = (p) => bcrypt.hashSync(p, 8);
 // NODE_ENV=production: demo hesap ve örnek makale oluşturulmaz.
 const production = process.env.NODE_ENV === 'production';
 
+// Sonradan eklenen şablon: eski veritabanlarına da eklenir, düzenlenmişse dokunulmaz.
+export const ensureTemplates = () => run('INSERT OR IGNORE INTO mail_templates(key,name,subject,body) VALUES (?,?,?,?)',
+  'reviewer_declined_author', 'Hakem daveti reddedildi (Yazar)', '[{{journal_name}}] Makalenizin hakem süreci hakkında',
+  'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz için gönderilen {{count}} hakem daveti reddedildi. Makaleniz editör incelemesinde; gelişmeleri panelinizden takip edebilirsiniz.');
+
 export function seedIfEmpty() {
   if (production && get("SELECT 1 FROM users WHERE email='admin@ornek.org' AND active=1")) {
     throw new Error('Veritabanı demo hesaplar içeriyor; üretimde data.sqlite dosyasını silip boş veritabanıyla başlayın');

@@ -17,6 +17,13 @@ export const ASSIGN_STATUS = {
   completed: { label: 'Tamamlandı', cls: 'bg-green-100 text-green-800' },
 };
 
+// Hakem yanıtlarının kısa özeti (yazar ve editör listeleri)
+export const responseText = (a) => [
+  a.reviews_declined ? `${a.reviews_declined} hakem daveti reddetti` : '',
+  a.reviews_accepted ? `${a.reviews_accepted} hakem daveti kabul etti` : '',
+  a.reviews_waiting ? `${a.reviews_waiting} hakemden yanıt bekleniyor` : '',
+].filter(Boolean).join(' · ');
+
 export const RECOMMENDATION = {
   accept: 'Kabul',
   minor_revision: 'Küçük revizyon',

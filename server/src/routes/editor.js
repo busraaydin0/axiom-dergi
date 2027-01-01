@@ -6,7 +6,7 @@ import { sendTemplateMail } from '../services/mailService.js';
 import { registerDoi } from '../services/crossrefService.js';
 import { archiveArticle } from '../services/zenodoService.js';
 import { sendUpload } from '../services/files.js';
-import { h, need } from './util.js';
+import { h, need, RESPONSE_COUNTS } from './util.js';
 
 const r = Router();
 r.use(requireRole('editor'));
@@ -18,16 +18,31 @@ const getArticle = (id) => {
   return a;
 };
 
+// Çıkar çatışması: editör (admin dahil) kendi makalesinin editoryal sürecini göremez ve yönetemez.
+const blockOwn = (articleId, user) => {
+  if (get('SELECT 1 FROM articles WHERE id=? AND author_id=?', articleId, user.id)) {
+    throw httpError(403, 'Kendi makalenizin editoryal sürecini yönetemezsiniz; başka bir editör ilgilenmelidir');
+  }
+};
+r.use('/articles/:id', h((req, _res, next) => { blockOwn(Number(req.params.id), req.user); next(); }));
+
 r.get('/articles', h((req, res) => {
   const { status } = req.query;
   let sql = `SELECT a.id,a.title,a.status,a.version,a.submitted_at,a.updated_at,a.editor_id,c.name AS category,u.full_name AS author_name,
       (SELECT COUNT(*) FROM review_assignments ra WHERE ra.article_id=a.id AND ra.status='completed') AS reviews_done,
-      (SELECT COUNT(*) FROM review_assignments ra WHERE ra.article_id=a.id AND ra.status IN ('invited','accepted','completed')) AS reviews_total
-    FROM articles a LEFT JOIN categories c ON c.id=a.category_id JOIN users u ON u.id=a.author_id`;
-  const p = [];
-  if (status) { sql += ' WHERE a.status=?'; p.push(status); }
+      (SELECT COUNT(*) FROM review_assignments ra WHERE ra.article_id=a.id AND ra.status IN ('invited','accepted','completed')) AS reviews_total,
+      ${RESPONSE_COUNTS}
+    FROM articles a LEFT JOIN categories c ON c.id=a.category_id JOIN users u ON u.id=a.author_id
+    WHERE a.author_id<>?`;
+  const p = [req.user.id];
+  if (status) { sql += ' AND a.status=?'; p.push(status); }
   res.json(all(sql + ' ORDER BY a.updated_at DESC, a.id DESC', ...p));
 }));
+
+// Bu turdaki ret sayısı; aynı ret için yazara ikinci kez bildirim gitmesin diye kayıt metninde kullanılır.
+const declineCount = (a) => get("SELECT COUNT(*) c FROM review_assignments WHERE article_id=? AND round=? AND status='declined'", a.id, a.version).c;
+const declineKey = (a, n) => `Hakem reddi yazara bildirildi (tur ${a.version}, ${n} ret)`;
+const declineNotified = (a, n) => n > 0 && !!get('SELECT 1 FROM article_events WHERE article_id=? AND internal_note=?', a.id, declineKey(a, n));
 
 r.get('/articles/:id', h((req, res) => {
   const a = getArticle(Number(req.params.id));
@@ -36,7 +51,7 @@ r.get('/articles/:id', h((req, res) => {
   const events = all(`SELECT e.*, u.full_name AS actor_name FROM article_events e LEFT JOIN users u ON u.id=e.actor_id WHERE e.article_id=? ORDER BY e.id`, a.id);
   const versions = all('SELECT version,file_name,created_at FROM article_versions WHERE article_id=? ORDER BY version DESC', a.id);
   const { file_path, ...rest } = a;
-  res.json({ ...rest, has_file: !!file_path, assignments, events, versions });
+  res.json({ ...rest, has_file: !!file_path, decline_notified: declineNotified(a, declineCount(a)), assignments, events, versions });
 }));
 
 r.get('/articles/:id/file', h((req, res) => {
@@ -54,6 +69,7 @@ r.post('/articles/:id/start-review', h((req, res) => {
 
 // Uygun hakem listesi (uzmanlık eşleşmesiyle sıralı); makalenin yazarı hariç
 r.get('/reviewers', h((req, res) => {
+  if (req.query.article_id) blockOwn(Number(req.query.article_id), req.user);
   const art = req.query.article_id ? getArticle(Number(req.query.article_id)) : null;
   const words = art ? (art.keywords + ',' + (art.category || '')).toLowerCase().split(/[,\s]+/).filter(w => w.length > 3) : [];
   const list = all(`SELECT u.id,u.full_name,u.affiliation,u.expertise,
@@ -82,6 +98,18 @@ r.post('/articles/:id/assign', h((req, res) => {
     else run("INSERT INTO article_events(article_id,from_status,to_status,actor_id,note,internal_note) VALUES (?,?,?,?,'Ek hakem atandı',?)", a.id, a.status, a.status, req.user.id, `Ek hakem atandı: ${rev.full_name}`);
   });
   sendTemplateMail('reviewer_invitation', rev.email, { name: rev.full_name, article_title: a.title, due_date: due });
+  res.status(201).json({ ok: true });
+}));
+
+// Hakem reddini yazara bildir: hakem adı verilmez.
+r.post('/articles/:id/notify-decline', h((req, res) => {
+  const a = getArticle(Number(req.params.id));
+  const n = declineCount(a);
+  if (a.status !== 'editor_review' || n === 0) throw httpError(409, 'Bildirilecek bir hakem reddi yok');
+  if (declineNotified(a, n)) throw httpError(409, 'Bu ret yazara zaten bildirildi');
+  run('INSERT INTO article_events(article_id,from_status,to_status,actor_id,note,internal_note) VALUES (?,?,?,?,?,?)', a.id, a.status, a.status, req.user.id,
+    `Editör bildirimi: ${n} hakem daveti reddetti. Makaleniz editör incelemesinde.`, declineKey(a, n));
+  sendTemplateMail('reviewer_declined_author', a.author_email, { name: a.author_name, article_title: a.title, count: n });
   res.status(201).json({ ok: true });
 }));
 

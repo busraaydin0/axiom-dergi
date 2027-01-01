@@ -94,7 +94,21 @@ try {
   const asg2 = (await call('GET', '/reviewer/assignments', { token: hakem2 })).data.find(x => x.article_id === id);
   await call('POST', `/reviewer/assignments/${asg2.id}/respond`, { token: hakem2, body: { accept: false } });
   assert.equal((await call('GET', `/editor/articles/${id}`, { token: editor })).data.status, 'editor_review');
+  assert.equal((await call('GET', '/editor/articles', { token: editor })).data.find(x => x.id === id).reviews_declined, 1);
   ok('Hakem daveti reddedildi → editor_review\'a geri döndü');
+
+  // 8b) Ret yazarda anonim görünür; editör reddi yazara bir kez bildirir
+  const inv = (await call('GET', `/author/articles/${id}`, { token: yazar })).data;
+  assert.equal(inv.invitations.at(-1).status, 'declined'); assert.equal(JSON.stringify(inv).includes('Zeynep'), false); assert.equal(JSON.stringify(inv).includes('reviewer_id'), false);
+  assert.equal((await call('GET', '/author/articles', { token: yazar })).data.find(x => x.id === id).reviews_declined, 1);
+  assert.equal((await call('GET', `/editor/articles/${id}`, { token: editor })).data.decline_notified, false);
+  assert.equal((await call('POST', `/editor/articles/${id}/notify-decline`, { token: yazar, body: {} })).status, 403);
+  assert.equal((await call('POST', `/editor/articles/${id}/notify-decline`, { token: editor, body: {} })).status, 201);
+  assert.equal((await call('POST', `/editor/articles/${id}/notify-decline`, { token: editor, body: {} })).status, 409);
+  assert.equal((await call('GET', `/editor/articles/${id}`, { token: editor })).data.decline_notified, true);
+  assert.ok((await call('GET', `/author/articles/${id}`, { token: yazar })).data.events.at(-1).note.startsWith('Editör bildirimi'));
+  assert.ok((await call('GET', '/admin/mail-outbox', { token: admin })).data.some(m => m.template_key === 'reviewer_declined_author' && m.to_email === 'yazar@ornek.org'));
+  ok('Hakem reddi yazarda anonim görünüyor; editör yazara bildirebiliyor');
 
   // 9) Kabul → yayın
   assert.equal((await call('POST', `/editor/articles/${id}/publish`, { token: editor, body: { issue_id: 3 } })).status, 409);
@@ -195,6 +209,25 @@ try {
   const forged = jwt.sign({ id: 1 }, 'dev-secret-degistirin');
   assert.equal((await call('GET', '/admin/users', { token: forged })).status, 401);
   ok('Geçici şifre rastgele; eski varsayılan anahtarla sahte giriş engelli');
+  // 17) Çıkar çatışması: editör ve admin kendi makalesini yönetemez, başka editör yönetebilir
+  const users = (await call('GET', '/admin/users', { token: admin })).data;
+  const edUser = users.find(u => u.email === 'editor@ornek.org');
+  await call('PUT', `/admin/users/${edUser.id}`, { token: admin, body: { roles: ['author', 'editor'] } });
+  for (const [own, other] of [[editor, admin], [admin, editor]]) {
+    const art = (await call('POST', '/author/articles', { token: own, form: mkForm('kendi.pdf', 'x') })).data;
+    const url = `/editor/articles/${art.id}`;
+    for (const [m, p, body] of [['GET', ''], ['GET', '/file'], ['GET', '/versions/1/file'], ['POST', '/start-review', {}],
+      ['POST', '/assign', { reviewer_id: nu.user.id }], ['POST', '/decision', { decision: 'accept' }], ['POST', '/publish', { issue_id: 3 }]]) {
+      assert.equal((await call(m, url + p, { token: own, body })).status, 403, `${m} ${p}`);
+    }
+    assert.equal((await call('GET', `/editor/reviewers?article_id=${art.id}`, { token: own })).status, 403);
+    const inQueue = async (t) => (await call('GET', '/editor/articles?status=submitted', { token: t })).data.some(x => x.id === art.id);
+    assert.equal(await inQueue(own), false); assert.equal(await inQueue(other), true);
+    assert.equal((await call('GET', `/author/articles/${art.id}`, { token: own })).status, 200);
+    assert.equal((await call('POST', `${url}/start-review`, { token: other, body: {} })).status, 200);
+  }
+  ok('Editör ve admin kendi makalesini yönetemiyor; başka editör yönetebiliyor');
+
   let last; for (let i = 0; i < 11; i++) last = await call('POST', '/auth/login', { body: { email: 'aday@ornek.org', password: 'yanlis' } });
   assert.equal(last.status, 429);
   ok('Hatalı giriş denemeleri sınırlandı');

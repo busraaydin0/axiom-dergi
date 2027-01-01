@@ -63,9 +63,13 @@ r.post('/assignments/:id/respond', h((req, res) => {
     if (accept && art.status === 'reviewer_assigned') {
       transition(art.id, 'under_review', req.user.id, 'Hakem daveti kabul etti; değerlendirme başladı');
     }
+    const log = (note) => run('INSERT INTO article_events(article_id,from_status,to_status,actor_id,note) VALUES (?,?,?,?,?)', art.id, art.status, art.status, req.user.id, note);
+    if (accept && art.status === 'under_review') log('Bir hakem daha daveti kabul etti');
+    if (!accept && isOpen(a) && art.status === 'under_review') log('Bir hakem daveti reddetti; süreç diğer hakemle devam ediyor');
     if (!accept && art.status === 'reviewer_assigned') {
       const active = get("SELECT COUNT(*) c FROM review_assignments WHERE article_id=? AND round=? AND status IN ('invited','accepted')", art.id, a.round).c;
-      if (active === 0) transition(art.id, 'editor_review', req.user.id, 'Tüm hakem davetleri reddedildi; yeni hakem gerekli');
+      if (active === 0) transition(art.id, 'editor_review', req.user.id, 'Hakem daveti reddedildi; yeni hakem gerekli');
+      else log('Bir hakem daveti reddetti; diğer hakemin yanıtı bekleniyor');
     }
   });
   res.json({ ok: true });

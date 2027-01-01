@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { STATUS } from '../api/constants';
 
 export const StatusBadge = ({ status, map = STATUS }) => {
@@ -34,18 +34,30 @@ export const Alert = ({ type = 'error', children }) =>
 export const Empty = ({ children }) => <p className="rounded-lg border border-dashed border-gray-300 p-8 text-center text-sm text-ink-soft">{children}</p>;
 export const Loading = () => <p className="py-10 text-center text-sm text-ink-soft">Yükleniyor…</p>;
 
-// Veri çekme kancası
-export function useFetch(fn, deps = []) {
+// Veri çekme kancası. live: sayfa açıkken 5 saniyede bir ve sekmeye dönünce sessizce yeniler.
+export function useFetch(fn, deps = [], { live = false } = {}) {
+  const seq = useRef(0); // geciken eski yanıt yeni veriyi ezmesin
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const load = useCallback(() => {
-    setLoading(true);
-    return fn().then(d => { setData(d); setError(''); }).catch(e => setError(e.message)).finally(() => setLoading(false));
+  const load = useCallback((silent = false) => {
+    const n = ++seq.current;
+    if (!silent) setLoading(true);
+    return fn().then(d => { if (n === seq.current) { setData(d); setError(''); } })
+      .catch(e => { if (n === seq.current && !silent) setError(e.message); })
+      .finally(() => { if (n === seq.current) setLoading(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   useEffect(() => { load(); }, [load]);
-  return { data, error, loading, reload: load, setData };
+  useEffect(() => {
+    if (!live) return undefined;
+    const tick = () => { if (document.visibilityState === 'visible') load(true); };
+    const t = setInterval(tick, 5000);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(t); window.removeEventListener('focus', tick); document.removeEventListener('visibilitychange', tick); };
+  }, [load, live]);
+  return { data, error, loading, reload: () => load(), setData };
 }
 
 // Eylem çalıştırıcı: hata/başarı mesajlarını yönetir

@@ -45,7 +45,7 @@ function F({ id, label, hint, children }) {
 }
 
 export function ReviewerList() {
-  const { data, loading } = useFetch(() => api.get('/reviewer/assignments'));
+  const { data, loading } = useFetch(() => api.get('/reviewer/assignments'), [], { live: true });
   if (loading) return <Loading />;
   const list = data || [];
   const stats = [
@@ -100,7 +100,7 @@ export function ReviewerList() {
 
 export function ReviewerDetail() {
   const { id } = useParams();
-  const { data: a, loading, reload } = useFetch(() => api.get(`/reviewer/assignments/${id}`), [id]);
+  const { data: a, loading, reload } = useFetch(() => api.get(`/reviewer/assignments/${id}`), [id], { live: true });
   const act = useAction();
   const [f, setF] = useState({ score: 7, recommendation: 'minor_revision', comments_to_author: '', comments_to_editor: '' });
   if (loading || !a) return <Loading />;

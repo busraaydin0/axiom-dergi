@@ -68,6 +68,7 @@ Admin her role erişebilir. Bir kullanıcı birden fazla role sahip olabilir (`u
 - Kabul için en az bir tamamlanmış değerlendirme gerekir; karardan sonra değerlendirme kapanır.
 - Hakemlik başvurusu admin onayı ister. Hatalı girişler sınırlandırılır.
 - Her gönderim `article_versions` tablosunda saklanır; yayımlanan tam metin herkese açıktır.
+- Editör ve admin kendi makalesini editör panelinde göremez, yönetemez; başka bir editör gerekir.
 - Yazar kendi makalesine hakem atanamaz; aynı hakem aynı tura iki kez atanamaz.
 - Gizli ayarlar (SMTP şifresi, Crossref şifresi, Zenodo token) API'de `********` ile maskelenir.
 - Pasif kullanıcı giriş yapamaz; admin kendi yetkisini kaldıramaz.

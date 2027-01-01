@@ -2,10 +2,24 @@
 const TOKEN_KEY = 'dergi_token';
 
 let memory = null; // tarayıcı depolaması kapalıysa oturum bellekte tutulur
-export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return memory; } };
+// Her sekme kendi hesabında kalır (sessionStorage); yeni sekme son girilen hesapla açılır (localStorage).
+export const getToken = () => {
+  try {
+    const own = sessionStorage.getItem(TOKEN_KEY);
+    if (own !== null) return own || null; // '' = bu sekmede çıkış yapıldı
+    const last = localStorage.getItem(TOKEN_KEY);
+    if (last) sessionStorage.setItem(TOKEN_KEY, last);
+    return last;
+  } catch { return memory; }
+};
 export const setToken = (t) => {
   memory = t;
-  try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* bellekteki yeterli */ }
+  try {
+    const own = sessionStorage.getItem(TOKEN_KEY);
+    sessionStorage.setItem(TOKEN_KEY, t || '');
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else if (own === localStorage.getItem(TOKEN_KEY)) localStorage.removeItem(TOKEN_KEY);
+  } catch { /* bellekteki yeterli */ }
 };
 
 async function request(method, url, body) {
