@@ -102,10 +102,11 @@ export function AdminPagesMgmt() {
   };
   if (loading) return <Loading />;
   const del = async (p) => { if (sure !== p.id) { setSure(p.id); return; } setSure(null); if (await act.run(() => api.del(`/admin/pages/${p.id}`), 'Silindi.')) reload(); };
+  const menuText = (p) => (p.in_menu ? `${p.menu_order}. sıra${p.menu_group ? ` · ${p.menu_group}` : ''}` : '—');
   const state = (p) => <span className={`${pill} ${p.published ? 'bg-brand-600 text-white' : 'bg-gold-100 text-gold-700 ring-1 ring-gold-200'}`}>{p.published ? 'Yayında' : 'Taslak'}</span>;
   return (
     <>
-      <Header title="Sayfa ve içerik yönetimi" sub="Duyurular, künye ve statik sayfalar." action={!edit && <button className="btn-primary" onClick={() => setEdit({ slug: '', title: '', kind: 'page', content: '', published: true })}>+ Yeni içerik</button>} />
+      <Header title="Sayfa ve içerik yönetimi" sub="Duyurular, künye ve statik sayfalar." action={!edit && <button className="btn-primary" onClick={() => setEdit({ slug: '', title: '', kind: 'page', content: '', published: true, in_menu: false, menu_order: 0, menu_group: '' })}>+ Yeni içerik</button>} />
       <div className="space-y-6">
         <Msgs act={act} />
         {edit ? (
@@ -118,14 +119,22 @@ export function AdminPagesMgmt() {
             </div>
             <F id="content" label="İçerik"><textarea id="content" name="content" rows={10} className="input" value={edit.content} onChange={e => setEdit({ ...edit, content: e.target.value })} /></F>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="published" checked={!!edit.published} onChange={e => setEdit({ ...edit, published: e.target.checked })} /> Yayında</label>
+            {edit.kind !== 'announcement' && (
+              <fieldset className="grid gap-4 rounded-md border border-gray-200 p-4 md:grid-cols-3">
+                <legend className="px-1 text-sm font-medium text-ink">Üst menü</legend>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="in_menu" checked={!!edit.in_menu} onChange={e => setEdit({ ...edit, in_menu: e.target.checked })} /> Menüde göster</label>
+                <F id="menu_order" label="Sıra" hint="Küçük sayı önce gelir"><input id="menu_order" name="menu_order" type="number" className="input" value={edit.menu_order} onChange={e => setEdit({ ...edit, menu_order: e.target.value })} /></F>
+                <F id="menu_group" label="Açılır menü adı (isteğe bağlı)" hint="Aynı adı yazdığınız sayfalar tek başlık altında açılır, örn. Hakkında"><input id="menu_group" name="menu_group" className="input" value={edit.menu_group} onChange={e => setEdit({ ...edit, menu_group: e.target.value })} /></F>
+              </fieldset>
+            )}
             <div className="flex gap-2"><button className="btn-primary">Kaydet</button><button type="button" className="btn-ghost" onClick={() => setEdit(null)}>Vazgeç</button></div>
           </form>
         ) : (
           <>
             <div className="hidden md:block">
-              <DT head={['Başlık', 'Tür', 'Slug', 'Durum', '']}>
+              <DT head={['Başlık', 'Tür', 'Slug', 'Üst menü', 'Durum', '']}>
                 {data.map(p => (
-                  <tr key={p.id} className="hover:bg-paper/60"><td className="td font-serif text-base font-semibold text-brand-600">{p.title}</td><td className="td">{KIND[p.kind]}</td><td className="td font-mono text-xs text-ink-soft">{p.slug}</td>
+                  <tr key={p.id} className="hover:bg-paper/60"><td className="td font-serif text-base font-semibold text-brand-600">{p.title}</td><td className="td">{KIND[p.kind]}</td><td className="td font-mono text-xs text-ink-soft">{p.slug}</td><td className="td text-ink-soft">{menuText(p)}</td>
                     <td className="td">{state(p)}</td>
                     <td className="td space-x-4 whitespace-nowrap text-right"><button className={linkBtn} onClick={() => setEdit({ ...p, published: !!p.published })}>Düzenle</button>
                       <button className={dangerBtn} onClick={() => del(p)}>{sure === p.id ? 'Emin misiniz? Sil' : 'Sil'}</button></td></tr>
@@ -154,20 +163,26 @@ export function AdminMail() {
   const { data, loading, reload } = useFetch(() => api.get('/admin/mail-templates'));
   const { data: outbox, reload: reloadBox } = useFetch(() => api.get('/admin/mail-outbox'));
   const [edit, setEdit] = useState(null); const act = useAction();
-  const save = async (e) => { e.preventDefault(); if (await act.run(() => api.put(`/admin/mail-templates/${edit.key}`, edit), 'Şablon kaydedildi.')) { setEdit(null); reload(); } };
+  const [sure, setSure] = useState(null); // silme için ikinci dokunuş
+  const save = async (e) => { e.preventDefault(); if (await act.run(() => (edit.key ? api.put(`/admin/mail-templates/${edit.key}`, edit) : api.post('/admin/mail-templates', edit)), 'Şablon kaydedildi.')) { setEdit(null); reload(); } };
+  const toggle = async (t) => { if (await act.run(() => api.put(`/admin/mail-templates/${t.key}`, { ...t, auto: !t.auto }), t.auto ? 'Otomatik gönderim kapatıldı.' : 'Otomatik gönderim açıldı.')) reload(); };
+  const del = async (t) => { if (sure !== t.key) { setSure(t.key); return; } setSure(null); if (await act.run(() => api.del(`/admin/mail-templates/${t.key}`), 'Şablon silindi.')) reload(); };
   if (loading) return <Loading />;
   return (
     <>
-      <Header title="Mail şablonları" sub="Değişkenler: {{name}}, {{article_title}}, {{note}}, {{due_date}}, {{doi}}, {{journal_name}}" />
+      <Header title="Mail şablonları" sub="Değişkenler: {{name}}, {{article_title}}, {{note}}, {{due_date}}, {{doi}}, {{login_url}}, {{journal_name}}. Davet mailinde ayrıca {{abstract}}, editör maillerinde {{reviewer_name}} kullanılabilir."
+        action={!edit && <button className="btn-primary" onClick={() => setEdit({ name: '', subject: '[{{journal_name}}] ', body: 'Sayın {{name}},\n\n', custom: 1 })}>+ Yeni şablon</button>} />
       <div className="space-y-8">
         <Msgs act={act} />
         {edit ? (
-          <form onSubmit={save} className="card mx-auto max-w-4xl space-y-5"><h2 className="font-serif text-lg font-semibold text-brand-600">{edit.name}</h2>
+          <form onSubmit={save} className="card mx-auto max-w-4xl space-y-5"><h2 className="font-serif text-lg font-semibold text-brand-600">{edit.key ? edit.name : 'Yeni şablon'}</h2>
+            {!!edit.custom && <F id="name" label="Şablon adı" hint="Eklediğiniz şablonları editör, makale sayfasındaki “Şablonla mail gönder” bölümünden gönderir."><input id="name" name="name" required className="input" value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} /></F>}
             <F id="subject" label="Konu"><input id="subject" name="subject" required className="input" value={edit.subject} onChange={e => setEdit({ ...edit, subject: e.target.value })} /></F>
             <F id="body" label="İçerik"><textarea id="body" name="body" required rows={9} className="input font-mono text-xs" value={edit.body} onChange={e => setEdit({ ...edit, body: e.target.value })} /></F>
             <div className="flex gap-2"><button className="btn-primary">Kaydet</button><button type="button" className="btn-ghost" onClick={() => setEdit(null)}>Vazgeç</button></div></form>
         ) : (
-          <DT head={['Şablon', 'Konu', '']}>{data.map(t => <tr key={t.key} className="hover:bg-paper/60"><td className="td font-medium text-brand-600">{t.name}</td><td className="td text-ink-soft">{t.subject}</td><td className="td text-right"><button className={linkBtn} onClick={() => setEdit(t)}>Düzenle</button></td></tr>)}</DT>
+          <DT head={['Şablon', 'Konu', 'Gönderim', '']}>{data.map(t => <tr key={t.key} className="hover:bg-paper/60"><td className="td font-medium text-brand-600">{t.name}</td><td className="td text-ink-soft">{t.subject}</td><td className="td whitespace-nowrap">{t.custom ? <span className="text-xs text-ink-soft">Editör elle gönderir</span> : <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-600" checked={!!t.auto} disabled={act.busy} onChange={() => toggle(t)} /> Otomatik</label>}</td>
+            <td className="td space-x-4 whitespace-nowrap text-right"><button className={linkBtn} onClick={() => setEdit(t)}>Düzenle</button>{!!t.custom && <button className={dangerBtn} onClick={() => del(t)}>{sure === t.key ? 'Emin misiniz? Sil' : 'Sil'}</button>}</td></tr>)}</DT>
         )}
         <section>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-serif text-xl font-semibold text-brand-600">Giden kutusu <span className="font-sans text-sm font-normal text-ink-soft">(simülasyon — gerçek mail gitmez)</span></h2><button className="btn-ghost text-xs" onClick={reloadBox}>Yenile</button></div>
@@ -256,6 +271,9 @@ export function AdminUsers() {
 // ---------- Sistem ayarları ----------
 const GROUPS = [
   ['Dergi', [['journal_name', 'Dergi adı'], ['journal_abbrev', 'Kısaltma (DOI son eki)'], ['journal_issn', 'ISSN'], ['site_url', 'Site adresi']]],
+  ['Ana sayfa yazıları', [['home_title', 'Büyük başlık', 'long'], ['home_intro', 'Tanıtım yazısı', 'long'], ['home_about_title', 'Dergi kimliği başlığı', 'long'], ['home_about_text', 'Dergi kimliği yazısı', 'long']]],
+  ['Hakem davetleri', [['invite_remind_days', 'Kaç gün yanıt gelmezse hatırlatma maili gitsin?', 'number'], ['invite_expire_days', 'Hatırlatmadan kaç gün sonra davet kapansın?', 'number'], ['auto_reassign', 'Ret veya yanıtsızlıkta sıradaki uygun hakemi otomatik davet et', ['kapalı', 'açık']]]],
+  ['Hazır red gerekçeleri', [['reject_reasons', 'Her satıra bir gerekçe yazın: “Kısa ad: Yazara gidecek açıklama”', 'long']]],
   ['Mail sunucusu', [['mail_mode', 'Mod', ['simulate', 'live']], ['smtp_host', 'SMTP sunucu'], ['smtp_port', 'Port'], ['smtp_user', 'Kullanıcı'], ['smtp_password', 'Şifre', 'password'], ['mail_from', 'Gönderen adres']]],
   ['Crossref', [['crossref_mode', 'Mod', ['simulate', 'live']], ['crossref_prefix', 'DOI öneki'], ['crossref_username', 'Kullanıcı adı'], ['crossref_password', 'Şifre / API anahtarı', 'password'], ['crossref_depositor_email', 'Depositor e-posta']]],
   ['Zenodo', [['zenodo_mode', 'Mod', ['simulate', 'live']], ['zenodo_token', 'API token', 'password'], ['zenodo_license', 'Lisans']]],
@@ -266,19 +284,20 @@ export function AdminSettings() {
   if (loading || !data) return <Loading />;
   const v = f || data;
   const save = async (e) => { e.preventDefault(); await act.run(() => api.put('/admin/settings', v), 'Ayarlar kaydedildi.'); };
+  const check = async () => { const r = await act.run(() => api.post('/admin/run-reminders')); if (r) act.setOk(`Davetler kontrol edildi: ${r.reminded} hatırlatma gönderildi, ${r.expired} davet kapandı.`); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   return (
     <>
       <Header title="Sistem ayarları" sub="Bu prototipte tüm dış servisler 'simulate' modunda çalışır; 'live' seçimi yalnızca yapılandırmayı saklar." />
       <form onSubmit={save} className="mx-auto max-w-4xl space-y-6"><Msgs act={act} />
         {GROUPS.map(([title, fields]) => (
           <Section key={title} title={title}>
-            <div className="grid gap-5 md:grid-cols-2">{fields.map(([k, label, extra]) => (
-              <F key={k} id={k} label={label}>{Array.isArray(extra)
+            <div className={`grid gap-5 ${fields.length > 1 ? 'md:grid-cols-2' : ''}`}>{fields.map(([k, label, extra]) => (
+              <F key={k} id={k} label={label}>{extra === 'long' ? <textarea id={k} name={k} rows={k === 'reject_reasons' ? 8 : 3} className="input" value={v[k] || ''} onChange={e => setF({ ...v, [k]: e.target.value })} /> : Array.isArray(extra)
                 ? <select id={k} name={k} className="input" value={v[k] || ''} onChange={e => setF({ ...v, [k]: e.target.value })}>{extra.map(o => <option key={o}>{o}</option>)}</select>
-                : <input id={k} name={k} type={extra === 'password' ? 'password' : 'text'} autoComplete={extra === 'password' ? 'new-password' : 'off'} className="input" value={v[k] || ''} onChange={e => setF({ ...v, [k]: e.target.value })} />}</F>))}</div>
+                : <input id={k} name={k} type={extra || 'text'} min={extra === 'number' ? 0 : undefined} autoComplete={extra === 'password' ? 'new-password' : 'off'} className="input" value={v[k] || ''} onChange={e => setF({ ...v, [k]: e.target.value })} />}</F>))}</div>
           </Section>
         ))}
-        <button className="btn-primary btn-lg" disabled={act.busy}>{act.busy ? 'Kaydediliyor…' : 'Ayarları kaydet'}</button></form>
+        <div className="flex flex-wrap gap-3"><button className="btn-primary btn-lg" disabled={act.busy}>{act.busy ? 'Kaydediliyor…' : 'Ayarları kaydet'}</button><button type="button" className="btn-ghost btn-lg" disabled={act.busy} onClick={check}>Yanıtsız davetleri şimdi kontrol et</button></div></form>
     </>
   );
 }

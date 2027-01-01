@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { ASSIGN_STATUS, STATUS, STATUS_FLOW, responseText, RECOMMENDATION, fmtDate, fmtDateTime } from '../../api/constants';
 import { Alert, Empty, Loading, useAction, useFetch } from '../../components/ui';
-import { Versions } from '../../components/Versions';
+import { DownloadButton, Versions } from '../../components/Versions';
+import { useConfirm } from '../../components/Confirm';
 
 // --- Yazar paneline özgü görsel yardımcılar (ortak bileşenlere dokunulmaz) ---
 const TONE = {
@@ -118,8 +119,10 @@ export function Submit() {
   const [f, setF] = useState({ title: '', abstract: '', keywords: '', category_id: '', target_issue_id: '', body_text: '' });
   const [file, setFile] = useState(null);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const [confirm, dialog] = useConfirm();
   const submit = async (e) => {
     e.preventDefault();
+    if (!(await confirm({ title: 'Makaleyi göndermek istediğinize emin misiniz?', ok: 'Evet, gönder', math: false, body: <p>“{f.title}” editöre gönderilecek. Gönderdikten sonra değiştiremezsiniz.</p> }))) return;
     const fd = new FormData();
     Object.entries(f).forEach(([k, v]) => v && fd.append(k, v));
     if (file) fd.append('file', file);
@@ -130,6 +133,7 @@ export function Submit() {
   return (
     <>
       <Header eyebrow="Yazar paneli" title="Yeni makale gönder" sub="Tüm alanları eksiksiz doldurun. Gönderim sonrası editör incelemesine alınır." />
+      {dialog}
       <form onSubmit={submit} className="mx-auto max-w-3xl space-y-6">
         <Alert>{a.error}</Alert>
         <Section title="Makale bilgileri" className="space-y-5">
@@ -176,12 +180,14 @@ export function AuthorDetail() {
   const { id } = useParams();
   const { data: a, loading, reload } = useFetch(() => api.get(`/author/articles/${id}`), [id], { live: true });
   const act = useAction();
+  const [confirm, dialog] = useConfirm();
   const [rev, setRev] = useState({ response_note: '', body_text: '' });
   const [file, setFile] = useState(null);
   if (loading || !a) return <Loading />;
 
   const revise = async (e) => {
     e.preventDefault();
+    if (!(await confirm({ title: 'Revizyonu göndermek istediğinize emin misiniz?', ok: 'Evet, gönder', math: false, body: <p>Yeni sürüm editöre gönderilecek. Gönderdikten sonra değiştiremezsiniz.</p> }))) return;
     const fd = new FormData();
     Object.entries(rev).forEach(([k, v]) => v && fd.append(k, v));
     if (file) fd.append('file', file);
@@ -190,6 +196,7 @@ export function AuthorDetail() {
 
   return (
     <>
+      {dialog}
       <Link to="/panel/yazar" className="text-link text-sm">← Makalelerim</Link>
       <div className="mt-4"><Header eyebrow={a.category || 'Kategorisiz'} title={a.title} sub={`v${a.version} · Gönderim: ${fmtDate(a.submitted_at)}`} action={<Badge status={a.status} />} /></div>
       <div className="grid gap-6 lg:grid-cols-3">
@@ -204,7 +211,7 @@ export function AuthorDetail() {
               <ul className="space-y-2">{a.invitations.map(x => (
                 <li key={`${x.label}-${x.round}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-paper px-4 py-3 text-sm">
                   <span className="font-medium text-brand-600">{x.label} <span className="text-xs font-normal text-ink-soft">· Tur {x.round}{x.responded_at ? ` · ${fmtDate(x.responded_at)}` : ''}</span></span>
-                  <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${ATONE[x.status]}`}>{x.status === 'invited' ? 'Yanıt bekleniyor' : ASSIGN_STATUS[x.status].label}</span>
+                  <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${ATONE[x.status]}`}>{x.expired ? 'Yanıt vermedi' : x.status === 'invited' ? 'Yanıt bekleniyor' : ASSIGN_STATUS[x.status].label}</span>
                 </li>))}</ul>
             </Section>
           )}
@@ -232,7 +239,7 @@ export function AuthorDetail() {
           {a.reviews.length > 0 && (
             <Section title="Hakem değerlendirmeleri" hint="(çift kör: kimlikler gizli)">
               <div className="space-y-4">{a.reviews.map(r => (
-                <div key={`${r.label}-${r.round}`} className="rounded-lg border border-gray-200 bg-paper p-4 text-sm"><p className="font-medium text-brand-600">{r.label} · Öneri: {RECOMMENDATION[r.recommendation]} · Puan: {r.score}/10</p><p className="mt-2 whitespace-pre-line leading-relaxed text-ink-soft">{r.comments_to_author}</p></div>
+                <div key={`${r.label}-${r.round}`} className="rounded-lg border border-gray-200 bg-paper p-4 text-sm"><p className="font-medium text-brand-600">{r.label} · Öneri: {RECOMMENDATION[r.recommendation]} · Puan: {r.score}/10</p><p className="mt-2 whitespace-pre-line leading-relaxed text-ink-soft">{r.comments_to_author}</p>{r.file_name && <div className="mt-3"><DownloadButton url={`/author/articles/${a.id}/reviews/${r.id}/file`} name={r.file_name} /></div>}</div>
               ))}</div>
             </Section>
           )}

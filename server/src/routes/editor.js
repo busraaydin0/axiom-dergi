@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { all, get, run, tx } from '../db/index.js';
+import { all, get, run, getSetting } from '../db/index.js';
 import { requireRole } from '../middleware/auth.js';
 import { transition, canTransition, httpError } from '../services/stateMachine.js';
-import { sendTemplateMail } from '../services/mailService.js';
+import { panelUrl, sendTemplateMail } from '../services/mailService.js';
+import { inviteReviewers, suggestReviewers } from '../services/assignments.js';
 import { registerDoi } from '../services/crossrefService.js';
 import { archiveArticle } from '../services/zenodoService.js';
 import { sendUpload } from '../services/files.js';
@@ -40,7 +41,7 @@ r.get('/articles', h((req, res) => {
 }));
 
 // Bu turdaki ret sayısı; aynı ret için yazara ikinci kez bildirim gitmesin diye kayıt metninde kullanılır.
-const declineCount = (a) => get("SELECT COUNT(*) c FROM review_assignments WHERE article_id=? AND round=? AND status='declined'", a.id, a.version).c;
+const declineCount = (a) => get("SELECT COUNT(*) c FROM review_assignments WHERE article_id=? AND round=? AND status='declined' AND expired_at IS NULL", a.id, a.version).c;
 const declineKey = (a, n) => `Hakem reddi yazara bildirildi (tur ${a.version}, ${n} ret)`;
 const declineNotified = (a, n) => n > 0 && !!get('SELECT 1 FROM article_events WHERE article_id=? AND internal_note=?', a.id, declineKey(a, n));
 
@@ -64,40 +65,54 @@ r.get('/articles/:id/versions/:version/file', h((req, res) => {
 }));
 
 r.post('/articles/:id/start-review', h((req, res) => {
-  res.json(transition(Number(req.params.id), 'editor_review', req.user.id, req.body.note || 'Editör incelemesine alındı', { editor_id: req.user.id }));
+  const a = getArticle(Number(req.params.id));
+  const updated = transition(a.id, 'editor_review', req.user.id, req.body.note || 'Editör incelemesine alındı', { editor_id: req.user.id });
+  sendTemplateMail('review_started_author', a.author_email, { name: a.author_name, article_title: a.title }, req.body.notify_author);
+  res.json(updated);
 }));
 
 // Uygun hakem listesi (uzmanlık eşleşmesiyle sıralı); makalenin yazarı hariç
 r.get('/reviewers', h((req, res) => {
   if (req.query.article_id) blockOwn(Number(req.query.article_id), req.user);
-  const art = req.query.article_id ? getArticle(Number(req.query.article_id)) : null;
-  const words = art ? (art.keywords + ',' + (art.category || '')).toLowerCase().split(/[,\s]+/).filter(w => w.length > 3) : [];
-  const list = all(`SELECT u.id,u.full_name,u.affiliation,u.expertise,
-      (SELECT COUNT(*) FROM review_assignments ra WHERE ra.reviewer_id=u.id AND ra.status IN ('invited','accepted')) AS open_load
-    FROM users u JOIN user_roles ur ON ur.user_id=u.id AND ur.role='reviewer' WHERE u.active=1`)
-    .filter(u => !art || u.id !== art.author_id)
-    .map(u => ({ ...u, match: words.filter(w => u.expertise.toLowerCase().includes(w)).length }))
-    .sort((a, b) => b.match - a.match || a.open_load - b.open_load);
-  res.json(list);
+  res.json(suggestReviewers(req.query.article_id ? getArticle(Number(req.query.article_id)) : null));
 }));
 
-r.post('/articles/:id/assign', h((req, res) => {
-  need(req.body, ['reviewer_id']);
-  const a = getArticle(Number(req.params.id));
-  const rid = Number(req.body.reviewer_id);
-  if (rid === a.author_id) throw httpError(400, 'Yazar kendi makalesine hakem atanamaz');
-  const rev = get("SELECT u.* FROM users u JOIN user_roles ur ON ur.user_id=u.id AND ur.role='reviewer' WHERE u.id=? AND u.active=1", rid);
-  if (!rev) throw httpError(400, 'Geçerli bir hakem seçin');
-  if (!['editor_review', 'reviewer_assigned', 'under_review'].includes(a.status)) throw httpError(409, 'Bu durumda hakem atanamaz');
-  const due = req.body.due_date || new Date(Date.now() + 21 * 864e5).toISOString().slice(0, 10);
-  tx(() => {
-    const dup = get('SELECT status FROM review_assignments WHERE article_id=? AND reviewer_id=? AND round=?', a.id, rid, a.version);
-    if (dup) throw httpError(409, 'Bu hakem bu turda zaten atanmış');
-    run('INSERT INTO review_assignments(article_id,reviewer_id,round,due_date) VALUES (?,?,?,?)', a.id, rid, a.version, due);
-    if (a.status === 'editor_review') transition(a.id, 'reviewer_assigned', req.user.id, 'Hakem atandı', { editor_id: a.editor_id ?? req.user.id }, `Hakem atandı: ${rev.full_name}`);
-    else run("INSERT INTO article_events(article_id,from_status,to_status,actor_id,note,internal_note) VALUES (?,?,?,?,'Ek hakem atandı',?)", a.id, a.status, a.status, req.user.id, `Ek hakem atandı: ${rev.full_name}`);
+// Editör ekranının ihtiyaç duyduğu ayarlar: hazır red gerekçeleri, otomatik mailler, elle gönderilecek şablonlar
+r.get('/options', h((_req, res) => {
+  const reject_reasons = getSetting('reject_reasons').split('\n').map(x => x.trim()).filter(Boolean).map(line => {
+    const k = line.indexOf(':');
+    return k > 0 ? { label: line.slice(0, k).trim(), text: line.slice(k + 1).trim() || line.slice(0, k).trim() } : { label: line, text: line };
   });
-  sendTemplateMail('reviewer_invitation', rev.email, { name: rev.full_name, article_title: a.title, due_date: due });
+  const t = all('SELECT key,name,auto,custom FROM mail_templates ORDER BY name');
+  res.json({
+    reject_reasons, auto: Object.fromEntries(t.map(x => [x.key, !!x.auto])),
+    templates: t.filter(x => x.custom).map(({ key, name }) => ({ key, name })),
+    remind_days: getSetting('invite_remind_days'), expire_days: getSetting('invite_expire_days'),
+  });
+}));
+
+// Davet: reviewer_ids ile aynı anda birden fazla hakem
+r.post('/articles/:id/assign', h((req, res) => {
+  const ids = Array.isArray(req.body.reviewer_ids) ? req.body.reviewer_ids : [req.body.reviewer_id].filter(Boolean);
+  const a = getArticle(Number(req.params.id));
+  const count = inviteReviewers(a.id, ids, { dueDate: req.body.due_date, actorId: req.user.id, notifyAuthor: req.body.notify_author });
+  res.status(201).json({ ok: true, count });
+}));
+
+r.get('/articles/:id/assignments/:aid/file', h((req, res) => {
+  const x = get('SELECT * FROM review_assignments WHERE id=? AND article_id=?', Number(req.params.aid), Number(req.params.id));
+  sendUpload(res, x?.file_path, x?.file_name);
+}));
+
+// Yöneticinin eklediği şablonla yazara veya bu makalenin bir hakemine elle mail
+r.post('/articles/:id/mail', h((req, res) => {
+  need(req.body, ['template_key', 'to']);
+  const a = getArticle(Number(req.params.id));
+  if (!get('SELECT 1 FROM mail_templates WHERE key=? AND custom=1', req.body.template_key)) throw httpError(400, 'Şablon bulunamadı');
+  const to = req.body.to === 'author' ? { email: a.author_email, full_name: a.author_name, path: `/yazar/${a.id}` }
+    : get("SELECT u.email,u.full_name,'/hakem/' || ra.id AS path, ra.due_date FROM review_assignments ra JOIN users u ON u.id=ra.reviewer_id WHERE ra.article_id=? AND ra.id=?", a.id, Number(req.body.to));
+  if (!to) throw httpError(400, 'Alıcı bulunamadı');
+  sendTemplateMail(req.body.template_key, to.email, { name: to.full_name, article_title: a.title, due_date: to.due_date, doi: a.doi, login_url: panelUrl(to.path) }, true);
   res.status(201).json({ ok: true });
 }));
 
@@ -127,7 +142,7 @@ r.post('/articles/:id/decision', h((req, res) => {
     throw httpError(409, 'Kabul için en az bir tamamlanmış hakem değerlendirmesi gerekir');
   }
   const updated = transition(a.id, m[0], req.user.id, note, { decision_note: note, editor_id: a.editor_id ?? req.user.id });
-  sendTemplateMail(m[1], a.author_email, { name: a.author_name, article_title: a.title, note });
+  sendTemplateMail(m[1], a.author_email, { name: a.author_name, article_title: a.title, note }, req.body.notify_author);
   res.json(updated);
 }));
 
@@ -145,7 +160,7 @@ r.post('/articles/:id/publish', h((req, res) => {
   const updated = transition(a.id, 'published', req.user.id, `${issue.volume}/${issue.number} sayısında yayımlandı`, {
     issue_id: issue.id, doi: cr.doi, zenodo_id: zn.id, zenodo_url: zn.url, pages, published_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
   });
-  sendTemplateMail('article_published', a.author_email, { name: a.author_name, article_title: a.title, doi: cr.doi });
+  sendTemplateMail('article_published', a.author_email, { name: a.author_name, article_title: a.title, doi: cr.doi }, req.body.notify_author);
   res.json(updated);
 }));
 

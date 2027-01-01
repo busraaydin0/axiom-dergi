@@ -20,7 +20,7 @@ const PILLARS = [
   ['Kalıcı erişim ve atıf', 'Yayımlanan her makale DOI ile tanımlanır ve arşiv kaydı oluşturulur; böylece kalıcı biçimde atıf yapılabilir.'],
 ];
 
-function Hero() {
+function Hero({ home }) {
   return (
     <section className="relative overflow-hidden bg-brand-600 text-white" style={{ backgroundImage: 'linear-gradient(135deg, #243B53 0%, #1C2E42 100%)' }}>
       <div className="container-page grid items-center gap-12 pb-28 pt-14 md:pt-20 lg:grid-cols-5 lg:pb-32">
@@ -28,10 +28,10 @@ function Hero() {
           <span className="gold-rule mb-5" />
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold">Hakemli akademik dergi</p>
           <h1 className="mt-4 font-serif text-4xl font-semibold leading-[1.15] text-white md:text-5xl">
-            Bilimsel çalışmalar için titiz, şeffaf ve erişilebilir bir yayın adresi
+            {home.title}
           </h1>
           <p className="mt-5 max-w-xl text-base leading-relaxed text-brand-100 md:text-lg">
-            Makalenizi gönderin, editoryal ve hakemlik sürecini adım adım izleyin; yayımlandığında DOI ile kalıcı olarak kayıt altına alınmasını sağlayın.
+            {home.intro}
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link to="/kayit" className="btn-gold btn-lg">Makale Gönder</Link>
@@ -157,7 +157,7 @@ export default function Home() {
 
   return (
     <>
-      <Hero />
+      <Hero home={data.home} />
       <Stats data={data} />
 
       {/* Son yayımlanan makaleler: ilk makale tam genişlikte, kalanlar iki sütun, tek kalan son kart iki sütunu kaplar */}
@@ -207,10 +207,10 @@ export default function Home() {
       <section className="container-page mt-16">
         <div className="mx-auto max-w-2xl text-center">
           <p className="eyebrow">Derginin kimliği</p>
-          <h2 className="section-title mt-2">Akademik titizlik, açık ve izlenebilir bir süreçle buluşur</h2>
+          <h2 className="section-title mt-2">{data.home.about_title}</h2>
           <span className="gold-rule mx-auto my-4" />
           <p className="leading-relaxed text-ink-soft">
-            Dergi, özgün araştırmaların bağımsız hakemler tarafından değerlendirilmesini ve her aşamanın kayıt altına alınmasını esas alır.
+            {data.home.about_text}
           </p>
         </div>
         <div className="mt-10 grid gap-6 md:grid-cols-3">

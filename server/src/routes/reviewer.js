@@ -2,15 +2,16 @@ import { Router } from 'express';
 import { all, get, run, tx } from '../db/index.js';
 import { requireRole } from '../middleware/auth.js';
 import { transition, httpError } from '../services/stateMachine.js';
-import { sendTemplateMail } from '../services/mailService.js';
-import { neutralName, sendUpload } from '../services/files.js';
+import { mailEditors, sendTemplateMail } from '../services/mailService.js';
+import { afterDecline, autoReassign } from '../services/assignments.js';
+import { neutralName, sendUpload, upload } from '../services/files.js';
 import { h, need } from './util.js';
 
 const r = Router();
 r.use(requireRole('reviewer'));
 
 // Hakem, atandığı turdaki sürümü görür.
-const mine = (id, uid) => get(`SELECT ra.*, v.title, v.abstract, v.keywords, a.status AS article_status, a.version AS article_version,
+const mine = (id, uid) => get(`SELECT ra.*, ra.file_name AS review_file, v.title, v.abstract, v.keywords, a.status AS article_status, a.version AS article_version,
     v.body_text, v.file_name, v.file_path, a.editor_id
   FROM review_assignments ra JOIN articles a ON a.id=ra.article_id
   JOIN article_versions v ON v.article_id=a.id AND v.version=(
@@ -40,6 +41,7 @@ r.get('/assignments/:id', h((req, res) => {
     body_text: open ? a.body_text : null, file_name: open ? neutralName(a.article_id, a.round, a.file_name) : null,
     closed: !isOpen(a),
     score: a.score, recommendation: a.recommendation,
+    review_file: a.review_file,
     comments_to_author: a.comments_to_author, comments_to_editor: a.comments_to_editor,
   });
 }));
@@ -63,19 +65,20 @@ r.post('/assignments/:id/respond', h((req, res) => {
     if (accept && art.status === 'reviewer_assigned') {
       transition(art.id, 'under_review', req.user.id, 'Hakem daveti kabul etti; değerlendirme başladı');
     }
-    const log = (note) => run('INSERT INTO article_events(article_id,from_status,to_status,actor_id,note) VALUES (?,?,?,?,?)', art.id, art.status, art.status, req.user.id, note);
-    if (accept && art.status === 'under_review') log('Bir hakem daha daveti kabul etti');
-    if (!accept && isOpen(a) && art.status === 'under_review') log('Bir hakem daveti reddetti; süreç diğer hakemle devam ediyor');
-    if (!accept && art.status === 'reviewer_assigned') {
-      const active = get("SELECT COUNT(*) c FROM review_assignments WHERE article_id=? AND round=? AND status IN ('invited','accepted')", art.id, a.round).c;
-      if (active === 0) transition(art.id, 'editor_review', req.user.id, 'Hakem daveti reddedildi; yeni hakem gerekli');
-      else log('Bir hakem daveti reddetti; diğer hakemin yanıtı bekleniyor');
+    if (accept && art.status === 'under_review') {
+      run('INSERT INTO article_events(article_id,from_status,to_status,actor_id,note) VALUES (?,?,?,?,?)', art.id, art.status, art.status, req.user.id, 'Bir hakem daha daveti kabul etti');
     }
+    if (!accept) afterDecline(art.id, a.round, req.user.id);
   });
+  const art = get('SELECT * FROM articles WHERE id=?', a.article_id);
+  if (isOpen(a)) {
+    mailEditors(art, accept ? 'invitation_accepted_editor' : 'invitation_declined_editor', { reviewer_name: req.user.full_name });
+    if (!accept) autoReassign(art.id);
+  }
   res.json({ ok: true });
 }));
 
-r.post('/assignments/:id/review', h((req, res) => {
+r.post('/assignments/:id/review', upload.single('file'), h((req, res) => {
   need(req.body, ['score', 'recommendation', 'comments_to_author']);
   const score = Number(req.body.score);
   if (!(score >= 1 && score <= 10)) throw httpError(400, 'Puan 1-10 arasında olmalı');
@@ -84,8 +87,9 @@ r.post('/assignments/:id/review', h((req, res) => {
   if (!a) throw httpError(404, 'Atama bulunamadı');
   if (a.status !== 'accepted') throw httpError(409, 'Değerlendirme için önce daveti kabul etmelisiniz');
   if (!isOpen(a)) throw httpError(409, CLOSED);
-  run(`UPDATE review_assignments SET status='completed', score=?, recommendation=?, comments_to_author=?, comments_to_editor=?, completed_at=datetime('now') WHERE id=?`,
-    score, req.body.recommendation, req.body.comments_to_author, req.body.comments_to_editor || '', a.id);
+  run(`UPDATE review_assignments SET status='completed', score=?, recommendation=?, comments_to_author=?, comments_to_editor=?, file_name=?, file_path=?, completed_at=datetime('now') WHERE id=?`,
+    score, req.body.recommendation, req.body.comments_to_author, req.body.comments_to_editor || '', req.file?.originalname ?? null, req.file?.path ?? null, a.id);
+  sendTemplateMail('review_thanks_reviewer', req.user.email, { name: req.user.full_name, article_title: a.title });
   const ed = a.editor_id ? get('SELECT email,full_name FROM users WHERE id=?', a.editor_id) : null;
   if (ed) sendTemplateMail('review_completed', ed.email, { name: ed.full_name, article_title: a.title });
   res.json({ ok: true });

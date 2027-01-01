@@ -1,21 +1,10 @@
 import { Router } from 'express';
-import multer from 'multer';
 import { all, get, run, tx } from '../db/index.js';
 import { requireRole } from '../middleware/auth.js';
 import { transition, httpError } from '../services/stateMachine.js';
-import { sendTemplateMail } from '../services/mailService.js';
-import { UPLOAD_DIR, sendUpload } from '../services/files.js';
+import { mailEditors, sendTemplateMail } from '../services/mailService.js';
+import { reviewFileName, sendUpload, upload } from '../services/files.js';
 import { h, need, RESPONSE_COUNTS } from './util.js';
-
-const upload = multer({
-  dest: UPLOAD_DIR,
-  defParamCharset: 'utf8', // Türkçe dosya adları bozulmasın
-  limits: { fileSize: 10 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    const ok = /\.(pdf|docx?|odt|txt|md|tex)$/i.test(file.originalname);
-    cb(ok ? null : httpError(400, 'Desteklenen dosya türleri: pdf, doc, docx, odt, txt, md, tex'), ok);
-  },
-});
 
 // Makalenin güncel halini değişmez sürüm kaydı olarak saklar.
 const saveVersion = (id) => run(`INSERT INTO article_versions(article_id,version,title,abstract,keywords,body_text,file_name,file_path)
@@ -47,6 +36,7 @@ r.post('/articles', upload.single('file'), h((req, res) => {
     return aid;
   });
   sendTemplateMail('submission_received', req.user.email, { name: req.user.full_name, article_title: req.body.title });
+  mailEditors(get('SELECT * FROM articles WHERE id=?', id), 'editor_new_submission');
   res.status(201).json(forAuthor(id));
 }));
 
@@ -56,13 +46,13 @@ r.get('/articles/:id', h((req, res) => {
   if (!a) throw httpError(404, 'Makale bulunamadı');
   delete a.file_path;
   // Çift kör: hakem kimliği ve editöre özel notlar yazara gösterilmez.
-  const rows = all(`SELECT reviewer_id, status, responded_at, round, recommendation, score, comments_to_author, completed_at
+  const rows = all(`SELECT id, reviewer_id, status, responded_at, expired_at, file_name, round, recommendation, score, comments_to_author, completed_at
     FROM review_assignments WHERE article_id=? ORDER BY id`, a.id);
   const order = [...new Set(rows.map(x => x.reviewer_id))]; // aynı hakem her turda aynı numarayı alır
   const named = rows.map(({ reviewer_id, ...x }) => ({ ...x, label: `Hakem ${order.indexOf(reviewer_id) + 1}` }));
-  const invitations = named.map(({ label, round, status, responded_at }) => ({ label, round, status, responded_at }));
+  const invitations = named.map(({ label, round, status, responded_at, expired_at }) => ({ label, round, status, responded_at, expired: !!expired_at }));
   const reviews = named.filter(x => x.status === 'completed')
-    .map(({ label, round, recommendation, score, comments_to_author, completed_at }) => ({ label, round, recommendation, score, comments_to_author, completed_at }));
+    .map(({ id, file_name, label, round, recommendation, score, comments_to_author, completed_at }) => ({ id, file_name: reviewFileName({ id, file_name }), label, round, recommendation, score, comments_to_author, completed_at }));
   const events = all(`SELECT e.from_status,e.to_status,e.note,e.created_at FROM article_events e WHERE e.article_id=? ORDER BY e.id`, a.id);
   const versions = all('SELECT version,file_name,created_at FROM article_versions WHERE article_id=? ORDER BY version DESC', a.id);
   res.json({ ...a, invitations, reviews, events, versions });
@@ -72,6 +62,12 @@ r.get('/articles/:id/versions/:version/file', h((req, res) => {
   const v = get(`SELECT v.file_name, v.file_path FROM article_versions v JOIN articles a ON a.id=v.article_id
     WHERE a.id=? AND a.author_id=? AND v.version=?`, Number(req.params.id), req.user.id, Number(req.params.version));
   sendUpload(res, v?.file_path, v?.file_name);
+}));
+
+r.get('/articles/:id/reviews/:reviewId/file', h((req, res) => {
+  const x = get(`SELECT ra.* FROM review_assignments ra JOIN articles a ON a.id=ra.article_id
+    WHERE a.id=? AND a.author_id=? AND ra.id=? AND ra.status='completed'`, Number(req.params.id), req.user.id, Number(req.params.reviewId));
+  sendUpload(res, x?.file_path, x && reviewFileName(x));
 }));
 
 // Revizyon yükleme: yalnızca 'revision' durumunda; makale tekrar 'submitted' olur.
@@ -87,6 +83,8 @@ r.post('/articles/:id/revise', upload.single('file'), h((req, res) => {
     saveVersion(a.id);
     transition(a.id, 'submitted', req.user.id, req.body.response_note || 'Revize edilmiş sürüm yüklendi');
   });
+  sendTemplateMail('revision_received_author', req.user.email, { name: req.user.full_name, article_title: t });
+  mailEditors({ ...a, title: t }, 'revision_received_editor');
   res.json(forAuthor(a.id));
 }));
 

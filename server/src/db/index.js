@@ -25,6 +25,20 @@ db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
 const hasCol = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some(x => x.name === c);
 if (!hasCol('users', 'reviewer_requested')) db.exec('ALTER TABLE users ADD COLUMN reviewer_requested INTEGER NOT NULL DEFAULT 0');
 if (!hasCol('article_events', 'internal_note')) db.exec("ALTER TABLE article_events ADD COLUMN internal_note TEXT DEFAULT ''");
+for (const c of ['reminded_at', 'expired_at', 'file_name', 'file_path']) {
+  if (!hasCol('review_assignments', c)) db.exec(`ALTER TABLE review_assignments ADD COLUMN ${c} TEXT`);
+}
+if (!hasCol('mail_templates', 'auto')) db.exec('ALTER TABLE mail_templates ADD COLUMN auto INTEGER NOT NULL DEFAULT 1');
+if (!hasCol('mail_templates', 'custom')) db.exec('ALTER TABLE mail_templates ADD COLUMN custom INTEGER NOT NULL DEFAULT 0');
+if (!hasCol('pages', 'in_menu')) {
+  db.exec(`
+    ALTER TABLE pages ADD COLUMN in_menu INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE pages ADD COLUMN menu_order INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE pages ADD COLUMN menu_group TEXT NOT NULL DEFAULT '';
+    UPDATE pages SET in_menu = 1, menu_order = id WHERE id IN (
+      SELECT id FROM pages WHERE published = 1 AND kind <> 'announcement' ORDER BY id LIMIT 2);
+  `); // eski sürüm menüde ilk iki sayfayı gösteriyordu
+}
 db.exec(`
   UPDATE article_events SET internal_note = note, note = 'Hakem atandı' WHERE note LIKE 'Hakem atandı: %';
   UPDATE article_events SET internal_note = note, note = 'Ek hakem atandı' WHERE note LIKE 'Ek hakem atandı: %';

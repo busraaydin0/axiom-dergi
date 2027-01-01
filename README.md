@@ -73,6 +73,14 @@ Admin her role erişebilir. Bir kullanıcı birden fazla role sahip olabilir (`u
 - Gizli ayarlar (SMTP şifresi, Crossref şifresi, Zenodo token) API'de `********` ile maskelenir.
 - Pasif kullanıcı giriş yapamaz; admin kendi yetkisini kaldıramaz.
 
+## Editoryal kolaylıklar
+- **Onay penceresi:** Hakeme gönderme, karar, yayınlama ve hakem değerlendirmesi öncesi "Emin misiniz?" diye sorulur; kazara onayı önlemek için basit bir işlem sorusu yanıtlanır.
+- **Çoklu davet:** Hakemler isim, uzmanlık veya kurumla aranır; birden fazlası tek seferde davet edilir.
+- **Yanıtsız davet:** Varsayılan 7 gün sonra hatırlatma maili gider, 7 gün daha yanıt gelmezse davet kapanır ve editör uyarılır (`services/assignments.js`). Kontrol açılışta ve saatte bir çalışır; süreler ve sıradaki hakemi otomatik davet etme Sistem Ayarları'ndadır.
+- **Mailler:** Her şablonun otomatik gönderimi açılıp kapatılabilir; editör, işlem sırasında yazara mail gidip gitmeyeceğini seçer. Yöneticinin eklediği şablonlar makale sayfasından elle gönderilir.
+- **Doğrudan ret:** Editör, hakeme göndermeden hazır gerekçelerle reddedebilir.
+- **Menü:** Sayfaların menüde görünmesi, sırası ve açılır menü grubu Sayfa & Duyurular'dan, ana sayfa yazıları Sistem Ayarları'ndan değişir.
+
 ## Simülasyon (dış ağ yok)
 - **Mail:** `mail_outbox` tablosuna yazılır; Admin → Mail Şablonları altında görülür. Gerçek SMTP için `mailService.sendTemplateMail` tek değişim noktasıdır.
 - **Crossref:** DOI (`önek/kısaltma.yıl.id`) üretir ve Crossref 5.3.1 biçiminde deposit XML'i hazırlar.

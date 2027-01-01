@@ -7,10 +7,51 @@ const hash = (p) => bcrypt.hashSync(p, 8);
 // NODE_ENV=production: demo hesap ve örnek makale oluşturulmaz.
 const production = process.env.NODE_ENV === 'production';
 
-// Sonradan eklenen şablon: eski veritabanlarına da eklenir, düzenlenmişse dokunulmaz.
-export const ensureTemplates = () => run('INSERT OR IGNORE INTO mail_templates(key,name,subject,body) VALUES (?,?,?,?)',
-  'reviewer_declined_author', 'Hakem daveti reddedildi (Yazar)', '[{{journal_name}}] Makalenizin hakem süreci hakkında',
-  'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz için gönderilen {{count}} hakem daveti reddedildi. Makaleniz editör incelemesinde; gelişmeleri panelinizden takip edebilirsiniz.');
+// Sonradan eklenen şablon ve ayarlar: eski veritabanlarına da eklenir, düzenlenmişse dokunulmaz.
+const OLD_INVITATION = 'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleyi değerlendirmeniz için davet edildiniz. Son tarih: {{due_date}}.';
+const INVITATION = 'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleyi değerlendirmeniz için davet edildiniz.\n\nÖzet:\n{{abstract}}\n\nDaveti kabul etmek veya reddetmek için sisteme giriş yapın: {{login_url}}\n\nDeğerlendirme için son tarih: {{due_date}}.';
+const EXTRA_TEMPLATES = [
+  ['reviewer_declined_author', 'Hakem daveti reddedildi (Yazar)', '[{{journal_name}}] Makalenizin hakem süreci hakkında',
+    'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz için gönderilen {{count}} hakem daveti reddedildi. Makaleniz editör incelemesinde; gelişmeleri panelinizden takip edebilirsiniz.'],
+  ['editor_new_submission', 'Yeni makale geldi (Editör)', '[{{journal_name}}] Yeni makale gönderildi',
+    'Sayın {{name}},\n\n"{{article_title}}" başlıklı yeni bir makale gönderildi. İncelemek için: {{login_url}}'],
+  ['review_started_author', 'Editör incelemesi başladı (Yazar)', '[{{journal_name}}] Makaleniz incelemeye alındı',
+    'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz editör incelemesine alındı.'],
+  ['sent_to_reviewers_author', 'Makale hakeme gönderildi (Yazar)', '[{{journal_name}}] Makaleniz hakem değerlendirmesine gönderildi',
+    'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz hakem değerlendirmesine gönderildi. Süreci panelinizden takip edebilirsiniz.'],
+  ['invitation_accepted_editor', 'Hakem daveti kabul etti (Editör)', '[{{journal_name}}] Hakem daveti kabul etti',
+    'Sayın {{name}},\n\n{{reviewer_name}}, "{{article_title}}" için gönderilen hakemlik davetini kabul etti.'],
+  ['invitation_declined_editor', 'Hakem daveti reddetti (Editör)', '[{{journal_name}}] Hakem daveti reddetti',
+    'Sayın {{name}},\n\n{{reviewer_name}}, "{{article_title}}" için gönderilen hakemlik davetini reddetti. Başka bir hakem davet edebilirsiniz: {{login_url}}'],
+  ['reviewer_reminder', 'Hakem daveti hatırlatması (Hakem)', '[{{journal_name}}] Hatırlatma: hakemlik daveti',
+    'Sayın {{name}},\n\n"{{article_title}}" için gönderdiğimiz hakemlik davetine henüz yanıt vermediniz. {{days}} gün içinde yanıt gelmezse davet kapanacaktır.\n\nYanıtlamak için: {{login_url}}'],
+  ['invitation_expired_editor', 'Hakem davete yanıt vermedi (Editör)', '[{{journal_name}}] Hakem davete yanıt vermedi',
+    'Sayın {{name}},\n\n{{reviewer_name}}, "{{article_title}}" için gönderilen davete ve hatırlatmaya yanıt vermedi; davet kapatıldı. Makale sayfası: {{login_url}}'],
+  ['review_thanks_reviewer', 'Değerlendirme için teşekkür (Hakem)', '[{{journal_name}}] Değerlendirmeniz için teşekkürler',
+    'Sayın {{name}},\n\n"{{article_title}}" için gönderdiğiniz değerlendirme bize ulaştı. Katkınız için teşekkür ederiz.'],
+  ['revision_received_author', 'Revizyon alındı (Yazar)', '[{{journal_name}}] Revizyonunuz alındı',
+    'Sayın {{name}},\n\n"{{article_title}}" için yüklediğiniz yeni sürüm alınmıştır.'],
+  ['revision_received_editor', 'Revizyon geldi (Editör)', '[{{journal_name}}] Revizyon yüklendi',
+    'Sayın {{name}},\n\n"{{article_title}}" için yazar yeni bir sürüm yükledi. İncelemek için: {{login_url}}'],
+];
+const DEFAULT_SETTINGS = {
+  invite_remind_days: '7', invite_expire_days: '7', auto_reassign: 'kapalı',
+  reject_reasons: [
+    'Benzerlik oranı yüksek: Makalenin benzerlik oranı dergimizin kabul sınırının üzerindedir.',
+    'Kapsam dışı: Makalenin konusu dergimizin amaç ve kapsamına uymamaktadır.',
+    'İçerik yetersiz: Makale, bilimsel içerik ve yöntem açısından yayın için yeterli düzeyde değildir.',
+    'Yazım kurallarına uygun değil: Makale, yazar rehberindeki biçim ve yazım kurallarını karşılamamaktadır.',
+  ].join('\n'),
+  home_title: 'Bilimsel çalışmalar için titiz, şeffaf ve erişilebilir bir yayın adresi',
+  home_intro: 'Makalenizi gönderin, editoryal ve hakemlik sürecini adım adım izleyin; yayımlandığında DOI ile kalıcı olarak kayıt altına alınmasını sağlayın.',
+  home_about_title: 'Akademik titizlik, açık ve izlenebilir bir süreçle buluşur',
+  home_about_text: 'Dergi, özgün araştırmaların bağımsız hakemler tarafından değerlendirilmesini ve her aşamanın kayıt altına alınmasını esas alır.',
+};
+export function ensureDefaults() {
+  for (const t of EXTRA_TEMPLATES) run('INSERT OR IGNORE INTO mail_templates(key,name,subject,body) VALUES (?,?,?,?)', ...t);
+  run("UPDATE mail_templates SET body=? WHERE key='reviewer_invitation' AND body=?", INVITATION, OLD_INVITATION);
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) run('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)', k, v);
+}
 
 export function seedIfEmpty() {
   if (production && get("SELECT 1 FROM users WHERE email='admin@ornek.org' AND active=1")) {
@@ -81,9 +122,9 @@ export function seedIfEmpty() {
     }
 
     // --- Sayfalar / duyurular / künye ---
-    const pg = (slug, title, kind, content) => run('INSERT INTO pages(slug,title,kind,content) VALUES (?,?,?,?)', slug, title, kind, content);
-    pg('hakkinda', 'Dergi Hakkında', 'page', 'Axiom, farklı disiplinlerden özgün araştırmaları çift kör hakemlik süreciyle yayımlayan açık erişimli bir dergidir.' + (production ? '' : '\n\nBu metin örnek içeriktir; Genel Admin panelinden düzenlenebilir.'));
-    pg('amac-kapsam', 'Amaç ve Kapsam', 'page', 'Dergi; yapay zekâ, sürdürülebilirlik, eğitim teknolojileri ve sosyal bilimler alanlarında özgün araştırma makaleleri kabul eder.');
+    const pg = (slug, title, kind, content, menu = 0) => run('INSERT INTO pages(slug,title,kind,content,in_menu,menu_order) VALUES (?,?,?,?,?,?)', slug, title, kind, content, menu ? 1 : 0, menu);
+    pg('hakkinda', 'Dergi Hakkında', 'page', 'Axiom, farklı disiplinlerden özgün araştırmaları çift kör hakemlik süreciyle yayımlayan açık erişimli bir dergidir.' + (production ? '' : '\n\nBu metin örnek içeriktir; Genel Admin panelinden düzenlenebilir.'), 1);
+    pg('amac-kapsam', 'Amaç ve Kapsam', 'page', 'Dergi; yapay zekâ, sürdürülebilirlik, eğitim teknolojileri ve sosyal bilimler alanlarında özgün araştırma makaleleri kabul eder.', 2);
     pg('yazar-rehberi', 'Yazar Rehberi', 'page', '1. Makale başlığı, özet ve anahtar kelimeleri eksiksiz girin.\n2. Metin dosyanızı yükleyin veya metni doğrudan yapıştırın.\n3. Gönderim sonrası süreci panelinizden takip edin.');
     if (production) {
       pg('kunye', 'Künye', 'masthead', 'Künye bilgileri hazırlanıyor.');
@@ -96,7 +137,7 @@ export function seedIfEmpty() {
     // --- Mail şablonları ---
     const mt = (key, name, subject, body) => run('INSERT INTO mail_templates(key,name,subject,body) VALUES (?,?,?,?)', key, name, subject, body);
     mt('submission_received', 'Gönderim alındı (Yazar)', '[{{journal_name}}] Gönderiminiz alındı', 'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz alınmıştır. Süreci panelinizden takip edebilirsiniz.');
-    mt('reviewer_invitation', 'Hakem daveti', '[{{journal_name}}] Hakemlik daveti', 'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleyi değerlendirmeniz için davet edildiniz. Son tarih: {{due_date}}.');
+    mt('reviewer_invitation', 'Hakem daveti', '[{{journal_name}}] Hakemlik daveti', INVITATION);
     mt('review_completed', 'Hakem değerlendirmesi tamamlandı (Editör)', '[{{journal_name}}] Hakem değerlendirmesi tamamlandı', 'Sayın {{name}},\n\n"{{article_title}}" için bir hakem değerlendirmesi tamamlandı.');
     mt('decision_accept', 'Karar: Kabul', '[{{journal_name}}] Makaleniz kabul edildi', 'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz yayın için kabul edilmiştir.\n\nEditör notu: {{note}}');
     mt('decision_reject', 'Karar: Red', '[{{journal_name}}] Karar bildirimi', 'Sayın {{name}},\n\n"{{article_title}}" başlıklı makaleniz bu sayı için uygun bulunmamıştır.\n\nEditör notu: {{note}}');

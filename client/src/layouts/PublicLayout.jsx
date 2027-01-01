@@ -13,6 +13,30 @@ const navCls = ({ isActive }) =>
 // Gerçek ISSN yoksa (yer tutucu 0000-0000) gösterme
 const realIssn = (v) => (v && !/^0{4}-?0{3}[0-9X]$/i.test(v) ? v : '');
 
+// Yöneticinin menüye eklediği sayfalar: aynı gruptakiler tek açılır menüde toplanır.
+const menuItems = (pages) => {
+  const out = [];
+  for (const p of pages.filter((x) => x.in_menu)) {
+    const g = p.menu_group && out.find((x) => x.group === p.menu_group);
+    if (g) g.pages.push(p); else out.push({ group: p.menu_group, pages: [p] });
+  }
+  return out;
+};
+
+function MenuGroup({ label, pages }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+      <button type="button" aria-expanded={open} className="border-b-2 border-transparent py-1 text-sm font-medium text-ink-soft hover:text-brand-600" onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{label} <span aria-hidden="true">▾</span></button>
+      {open && (
+        <ul className="mt-2 space-y-1 border-l border-gray-200 pl-4 lg:absolute lg:right-0 lg:top-full lg:min-w-[13rem] lg:rounded-md lg:border lg:bg-white lg:p-2 lg:shadow-lift" onClick={() => setOpen(false)}>
+          {pages.map((p) => <li key={p.slug}><NavLink to={`/sayfa/${p.slug}`} className="block rounded px-2 py-1.5 text-sm text-ink-soft hover:bg-paper hover:text-brand-600">{p.title}</NavLink></li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function PublicLayout() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
@@ -77,9 +101,9 @@ export default function PublicLayout() {
             <NavLink to="/" end className={navCls}>Ana Sayfa</NavLink>
             <NavLink to="/makaleler" className={navCls}>Makaleler</NavLink>
             <NavLink to="/sayilar" className={navCls}>Sayılar</NavLink>
-            {pages?.slice(0, 2).map((p) => (
-              <NavLink key={p.slug} to={`/sayfa/${p.slug}`} className={navCls}>{p.title}</NavLink>
-            ))}
+            {menuItems(pages || []).map((m) => (m.group
+              ? <MenuGroup key={m.group} label={m.group} pages={m.pages} />
+              : <NavLink key={m.pages[0].slug} to={`/sayfa/${m.pages[0].slug}`} className={navCls}>{m.pages[0].title}</NavLink>))}
             {!user && <Link to="/kayit" className="btn-accent lg:ml-2">Makale Gönder</Link>}
             {user?.roles.includes('author') && <Link to="/panel/yazar/yeni" className="btn-accent lg:ml-2">Makale Gönder</Link>}
           </nav>

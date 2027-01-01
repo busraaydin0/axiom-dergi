@@ -14,9 +14,9 @@ export const STATUS_LABELS = {
 };
 
 export const TRANSITIONS = {
-  submitted: ['editor_review'],
+  submitted: ['editor_review', 'rejected'],
   editor_review: ['reviewer_assigned', 'rejected', 'revision', 'accepted'],
-  reviewer_assigned: ['under_review', 'editor_review'],
+  reviewer_assigned: ['under_review', 'editor_review', 'rejected'],
   under_review: ['revision', 'accepted', 'rejected', 'editor_review'],
   revision: ['submitted'],            // yazar revizyonu yükleyince tekrar başa döner
   accepted: ['published'],

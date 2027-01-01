@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import multer from 'multer';
 import { getSetting, setSetting } from './db/index.js';
-import { ensureTemplates, seedIfEmpty } from './db/seed.js';
+import { ensureDefaults, seedIfEmpty } from './db/seed.js';
 import { loadUser } from './middleware/auth.js';
+import { runReminders } from './services/assignments.js';
 import { STATUS_LABELS, TRANSITIONS } from './services/stateMachine.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
@@ -20,7 +21,7 @@ const clientDist = process.env.CLIENT_DIST || path.join(path.dirname(fileURLToPa
 
 export function createApp() {
   seedIfEmpty();
-  ensureTemplates();
+  ensureDefaults();
   // DOI kayıtları gerçek site adresini göstersin (admin panelinden elle girilen adrese dokunmaz).
   const url = process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL;
   if (url && getSetting('site_url').startsWith('http://localhost')) setSetting('site_url', url);
@@ -64,4 +65,8 @@ export function createApp() {
 if (!process.env.NO_LISTEN) {
   const port = process.env.PORT || 4000;
   createApp().listen(port, () => console.log(`API http://localhost:${port}`));
+  // Yanıtsız hakem davetleri: açılışta ve saatte bir kontrol edilir.
+  const check = () => { try { runReminders(); } catch (e) { console.error('Hatırlatma kontrolü başarısız:', e); } };
+  check();
+  setInterval(check, 60 * 60 * 1000).unref();
 }

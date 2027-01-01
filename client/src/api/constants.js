@@ -20,6 +20,7 @@ export const ASSIGN_STATUS = {
 // Hakem yanıtlarının kısa özeti (yazar ve editör listeleri)
 export const responseText = (a) => [
   a.reviews_declined ? `${a.reviews_declined} hakem daveti reddetti` : '',
+  a.reviews_expired ? `${a.reviews_expired} hakem süresinde yanıt vermedi` : '',
   a.reviews_accepted ? `${a.reviews_accepted} hakem daveti kabul etti` : '',
   a.reviews_waiting ? `${a.reviews_waiting} hakemden yanıt bekleniyor` : '',
 ].filter(Boolean).join(' · ');
