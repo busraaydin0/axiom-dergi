@@ -47,7 +47,16 @@ const DEFAULT_SETTINGS = {
   home_about_title: 'Akademik titizlik, açık ve izlenebilir bir süreçle buluşur',
   home_about_text: 'Dergi, özgün araştırmaların bağımsız hakemler tarafından değerlendirilmesini ve her aşamanın kayıt altına alınmasını esas alır.',
 };
+// Bir kez çalışır: örnek derginin düzeninde menü ve dizinler sayfası. Sonrası yöneticiye aittir.
+function setupMenu() {
+  if (get("SELECT 1 FROM settings WHERE key='menu_kuruldu'")) return;
+  run("INSERT OR IGNORE INTO pages(slug,title,kind,content) VALUES ('dizinler','Dizinler','page','Derginin tarandığı dizinlerin listesi hazırlanıyor.')");
+  [['hakkinda', 1, 'Hakkında'], ['amac-kapsam', 2, 'Hakkında'], ['kunye', 3, 'Hakkında'], ['yazar-rehberi', 4, ''], ['dizinler', 5, '']]
+    .forEach(([slug, order, group]) => run('UPDATE pages SET in_menu=1, menu_order=?, menu_group=? WHERE slug=?', order, group, slug));
+  setSetting('menu_kuruldu', '1');
+}
 export function ensureDefaults() {
+  setupMenu();
   for (const t of EXTRA_TEMPLATES) run('INSERT OR IGNORE INTO mail_templates(key,name,subject,body) VALUES (?,?,?,?)', ...t);
   run("UPDATE mail_templates SET body=? WHERE key='reviewer_invitation' AND body=?", INVITATION, OLD_INVITATION);
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) run('INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)', k, v);

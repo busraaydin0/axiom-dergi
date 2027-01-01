@@ -29,8 +29,8 @@ function MenuGroup({ label, pages }) {
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
       <button type="button" aria-expanded={open} className="border-b-2 border-transparent py-1 text-sm font-medium text-ink-soft hover:text-brand-600" onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{label} <span aria-hidden="true">▾</span></button>
       {open && (
-        <ul className="mt-2 space-y-1 border-l border-gray-200 pl-4 lg:absolute lg:right-0 lg:top-full lg:min-w-[13rem] lg:rounded-md lg:border lg:bg-white lg:p-2 lg:shadow-lift" onClick={() => setOpen(false)}>
-          {pages.map((p) => <li key={p.slug}><NavLink to={`/sayfa/${p.slug}`} className="block rounded px-2 py-1.5 text-sm text-ink-soft hover:bg-paper hover:text-brand-600">{p.title}</NavLink></li>)}
+        <ul className="mt-2 space-y-1 border-l border-gray-200 pl-4 lg:absolute lg:left-0 lg:top-full lg:min-w-[13rem] lg:rounded-md lg:border lg:bg-white lg:p-2 lg:shadow-lift" onClick={() => setOpen(false)}>
+          {pages.map((p) => <li key={p.to || p.slug}><NavLink to={p.to || `/sayfa/${p.slug}`} end className="block rounded px-2 py-1.5 text-sm text-ink-soft hover:bg-paper hover:text-brand-600">{p.title}</NavLink></li>)}
         </ul>
       )}
     </div>
@@ -49,6 +49,13 @@ export default function PublicLayout() {
   const issn = realIssn(journal?.issn);
   const primaryRole = user && ['admin', 'editor', 'reviewer', 'author'].find((r) => user.roles.includes(r));
   const close = () => setOpen(false);
+  const { data: issues } = useFetch(() => api.get('/public/issues'));
+  const current = issues?.find((i) => i.status === 'published');
+  const menu = menuItems(pages || []);
+  const lead = menu[0]?.group ? 1 : 0; // ilk sıradaki açılır menü (Hakkında) makalelerden önce gelir
+  const menuEntry = (m) => (m.group
+    ? <MenuGroup key={m.group} label={m.group} pages={m.pages} />
+    : <NavLink key={m.pages[0].slug} to={`/sayfa/${m.pages[0].slug}`} className={navCls}>{m.pages[0].title}</NavLink>);
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
@@ -96,14 +103,12 @@ export default function PublicLayout() {
           <nav
             onClick={close}
             aria-label="Ana menü"
-            className={`${open ? 'flex' : 'hidden'} absolute left-0 right-0 top-full flex-col gap-4 border-b border-gray-200 bg-white px-5 py-5 shadow-soft sm:px-8 lg:static lg:flex lg:flex-row lg:items-center lg:gap-7 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none`}
+            className={`${open ? 'flex' : 'hidden'} absolute left-0 right-0 top-full flex-col gap-4 border-b border-gray-200 bg-white px-5 py-5 shadow-soft sm:px-8 lg:static lg:flex lg:flex-row lg:items-center lg:gap-5 xl:gap-7 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none`}
           >
             <NavLink to="/" end className={navCls}>Ana Sayfa</NavLink>
-            <NavLink to="/makaleler" className={navCls}>Makaleler</NavLink>
-            <NavLink to="/sayilar" className={navCls}>Sayılar</NavLink>
-            {menuItems(pages || []).map((m) => (m.group
-              ? <MenuGroup key={m.group} label={m.group} pages={m.pages} />
-              : <NavLink key={m.pages[0].slug} to={`/sayfa/${m.pages[0].slug}`} className={navCls}>{m.pages[0].title}</NavLink>))}
+            {menu.slice(0, lead).map(menuEntry)}
+            <MenuGroup label="Makaleler ve Sayılar" pages={[...(current ? [{ to: `/sayilar/${current.id}`, title: 'Güncel sayı' }] : []), { to: '/sayilar', title: 'Sayı arşivi' }, { to: '/makaleler', title: 'Tüm makaleler' }]} />
+            {menu.slice(lead).map(menuEntry)}
             {!user && <Link to="/kayit" className="btn-accent lg:ml-2">Makale Gönder</Link>}
             {user?.roles.includes('author') && <Link to="/panel/yazar/yeni" className="btn-accent lg:ml-2">Makale Gönder</Link>}
           </nav>

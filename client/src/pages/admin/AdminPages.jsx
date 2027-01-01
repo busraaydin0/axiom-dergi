@@ -117,7 +117,7 @@ export function AdminPagesMgmt() {
               <F id="slug" label="Slug (URL)"><input id="slug" name="slug" required disabled={!!edit.id} className="input" value={edit.slug} onChange={e => setEdit({ ...edit, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} /></F>
               <F id="kind" label="Tür"><select id="kind" name="kind" disabled={!!edit.id} className="input" value={edit.kind} onChange={e => setEdit({ ...edit, kind: e.target.value })}>{Object.entries(KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></F>
             </div>
-            <F id="content" label="İçerik"><textarea id="content" name="content" rows={10} className="input" value={edit.content} onChange={e => setEdit({ ...edit, content: e.target.value })} /></F>
+            <F id="content" label="İçerik" hint="Bağlantı için her satıra “Ad: https://adres” yazın; sayfada adın kendisi tıklanır. Dizinler sayfası böyle hazırlanır."><textarea id="content" name="content" rows={10} className="input" value={edit.content} onChange={e => setEdit({ ...edit, content: e.target.value })} /></F>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="published" checked={!!edit.published} onChange={e => setEdit({ ...edit, published: e.target.checked })} /> Yayında</label>
             {edit.kind !== 'announcement' && (
               <fieldset className="grid gap-4 rounded-md border border-gray-200 p-4 md:grid-cols-3">

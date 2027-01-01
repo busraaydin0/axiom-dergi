@@ -308,8 +308,9 @@ try {
   await submitNew('Otomatik kapalı'); assert.equal((await outbox(rt.key, 'Otomatik kapalı')).length, 0);
   ok('Yeni mail şablonu eklenip gönderiliyor; otomatik gönderim kapatılabiliyor');
 
-  await call('POST', '/admin/pages', { token: admin, body: { slug: 'dizinler', title: 'Dizinler', content: 'x', in_menu: true, menu_order: -1, menu_group: 'Hakkında' } });
-  const mp = (await call('GET', '/public/pages')).data; assert.equal(mp[0].slug, 'dizinler'); assert.equal(mp[0].menu_group, 'Hakkında');
+  await call('POST', '/admin/pages', { token: admin, body: { slug: 'politikalar', title: 'Politikalar', content: 'x', in_menu: true, menu_order: -1, menu_group: 'Hakkında' } });
+  const mp = (await call('GET', '/public/pages')).data; assert.equal(mp[0].slug, 'politikalar'); assert.equal(mp[0].menu_group, 'Hakkında');
+  assert.deepEqual(mp.filter(p => p.in_menu).map(p => p.slug), ['politikalar', 'hakkinda', 'amac-kapsam', 'kunye', 'yazar-rehberi', 'dizinler']);
   await call('PUT', '/admin/settings', { token: admin, body: { home_title: 'Yeni başlık' } });
   assert.equal((await call('GET', '/public/journal')).data.home.title, 'Yeni başlık');
   ok('Yönetici menüyü ve ana sayfa yazılarını düzenleyebiliyor');

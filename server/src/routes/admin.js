@@ -107,7 +107,7 @@ r.put('/users/:id', h((req, res) => {
 // ---- Sistem ayarları (gizli alanlar maskelenir) ----
 r.get('/settings', h((_req, res) => {
   const out = {};
-  all('SELECT key,value FROM settings ORDER BY key').forEach(s => { out[s.key] = SECRET_KEYS.includes(s.key) && s.value ? '********' : s.value; });
+  all("SELECT key,value FROM settings WHERE key<>'menu_kuruldu' ORDER BY key").forEach(s => { out[s.key] = SECRET_KEYS.includes(s.key) && s.value ? '********' : s.value; });
   res.json(out);
 }));
 r.put('/settings', h((req, res) => {
