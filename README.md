@@ -30,7 +30,7 @@ server/src/
   db/            schema.sql, index.js (bağlantı, tx/SAVEPOINT, ayar yardımcıları), seed.js
   middleware/    auth.js (JWT, requireRole)
   services/      stateMachine.js  ← durum geçişlerinin TEK yetkili noktası
-                 mailService.js   ← şablon + giden kutusu (simülasyon)
+                 mailService.js   ← şablon + giden kutusu; mailTransport.js ← SMTP / Brevo
                  crossrefService.js, zenodoService.js (simülasyon)
   routes/        auth, public, author, reviewer, editor, admin
 server/test/e2e.js
@@ -81,8 +81,13 @@ Admin her role erişebilir. Bir kullanıcı birden fazla role sahip olabilir (`u
 - **Doğrudan ret:** Editör, hakeme göndermeden hazır gerekçelerle reddedebilir.
 - **Menü:** Sayfaların menüde görünmesi, sırası ve açılır menü grubu Sayfa & Duyurular'dan, ana sayfa yazıları Sistem Ayarları'ndan değişir.
 
+## Gerçek mail gönderimi
+Varsayılan olarak kapalıdır: mailler yalnızca Admin → Mail Şablonları altındaki giden kutusunda görünür. Açmak için Admin → Sistem Ayarları → Mail gönderimi bölümünü doldurup modu `live` yapın, sonra Mail Şablonları sayfasından deneme maili gönderin.
+- **Gönderim yolu:** `smtp` (herhangi bir mail sunucusu) veya `brevo` (web API'si). Render'ın ücretsiz planı SMTP portlarını kapattığı için orada `brevo` kullanın.
+- **Ortam değişkenleri** panel ayarından önceliklidir: `MAIL_MODE`, `MAIL_PROVIDER`, `MAIL_FROM`, `BREVO_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`. Şifre ve anahtarları depoya yazmayın.
+- Hatalı gönderim 3 kez denenir, sonra "Gönderilemedi" olur ve panelden yeniden denenebilir. `ornek.org` gibi örnek adreslere gerçek mail gitmez.
+
 ## Simülasyon (dış ağ yok)
-- **Mail:** `mail_outbox` tablosuna yazılır; Admin → Mail Şablonları altında görülür. Gerçek SMTP için `mailService.sendTemplateMail` tek değişim noktasıdır.
 - **Crossref:** DOI (`önek/kısaltma.yıl.id`) üretir ve Crossref 5.3.1 biçiminde deposit XML'i hazırlar.
 - **Zenodo:** Deposition metadata'sı oluşturur, sahte kayıt ID/URL'si döner.
 - Her çağrı `integration_logs` tablosuna istek/yanıtla kaydedilir. `settings.*_mode = simulate` varsayılandır.

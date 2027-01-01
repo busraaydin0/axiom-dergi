@@ -8,6 +8,7 @@ import { getSetting, setSetting } from './db/index.js';
 import { ensureDefaults, seedIfEmpty } from './db/seed.js';
 import { loadUser } from './middleware/auth.js';
 import { runReminders } from './services/assignments.js';
+import { flushOutbox } from './services/mailService.js';
 import { STATUS_LABELS, TRANSITIONS } from './services/stateMachine.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
@@ -69,4 +70,8 @@ if (!process.env.NO_LISTEN) {
   const check = () => { try { runReminders(); } catch (e) { console.error('Hatırlatma kontrolü başarısız:', e); } };
   check();
   setInterval(check, 60 * 60 * 1000).unref();
+  // Gönderilemeyen mailler birkaç dakikada bir yeniden denenir.
+  const flush = () => flushOutbox().catch(e => console.error('Mail kuyruğu:', e.message));
+  flush();
+  setInterval(flush, 5 * 60 * 1000).unref();
 }

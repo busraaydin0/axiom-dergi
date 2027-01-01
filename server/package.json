@@ -5,13 +5,14 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/index.js",
     "seed": "node --disable-warning=ExperimentalWarning src/db/seed.js",
-    "test": "node --disable-warning=ExperimentalWarning test/e2e.js && node --disable-warning=ExperimentalWarning test/production.js"
+    "test": "node --disable-warning=ExperimentalWarning test/e2e.js && node --disable-warning=ExperimentalWarning test/mail.js && node --disable-warning=ExperimentalWarning test/production.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^2.5.0"
+    "multer": "^2.5.0",
+    "nodemailer": "^11.4.1"
   }
 }

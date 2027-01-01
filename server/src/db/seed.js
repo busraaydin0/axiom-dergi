@@ -35,6 +35,7 @@ const EXTRA_TEMPLATES = [
     'Sayın {{name}},\n\n"{{article_title}}" için yazar yeni bir sürüm yükledi. İncelemek için: {{login_url}}'],
 ];
 const DEFAULT_SETTINGS = {
+  mail_provider: 'smtp', brevo_api_key: '',
   invite_remind_days: '7', invite_expire_days: '7', auto_reassign: 'kapalı',
   reject_reasons: [
     'Benzerlik oranı yüksek: Makalenin benzerlik oranı dergimizin kabul sınırının üzerindedir.',

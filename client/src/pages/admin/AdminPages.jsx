@@ -159,10 +159,15 @@ export function AdminPagesMgmt() {
 }
 
 // ---------- Mail şablonları + giden kutusu ----------
+const MAIL_STATUS = { simulated: 'Gönderilmedi (simülasyon)', queued: 'Sırada', sent: 'Gönderildi', failed: 'Gönderilemedi', skipped: 'Örnek adres, atlandı' };
 export function AdminMail() {
   const { data, loading, reload } = useFetch(() => api.get('/admin/mail-templates'));
   const { data: outbox, reload: reloadBox } = useFetch(() => api.get('/admin/mail-outbox'));
   const [edit, setEdit] = useState(null); const act = useAction();
+  const { data: status } = useFetch(() => api.get('/admin/mail-status'));
+  const [to, setTo] = useState('');
+  const test = async (e) => { e.preventDefault(); await act.run(() => api.post('/admin/mail-test', { to }), 'Deneme maili gönderildi. Gelen kutunuzu ve istenmeyen klasörünü kontrol edin.'); };
+  const retry = async (m) => { if (await act.run(() => api.post(`/admin/mail-outbox/${m.id}/retry`), 'Mail yeniden sıraya alındı.')) reloadBox(); };
   const [sure, setSure] = useState(null); // silme için ikinci dokunuş
   const save = async (e) => { e.preventDefault(); if (await act.run(() => (edit.key ? api.put(`/admin/mail-templates/${edit.key}`, edit) : api.post('/admin/mail-templates', edit)), 'Şablon kaydedildi.')) { setEdit(null); reload(); } };
   const toggle = async (t) => { if (await act.run(() => api.put(`/admin/mail-templates/${t.key}`, { ...t, auto: !t.auto }), t.auto ? 'Otomatik gönderim kapatıldı.' : 'Otomatik gönderim açıldı.')) reload(); };
@@ -184,10 +189,20 @@ export function AdminMail() {
           <DT head={['Şablon', 'Konu', 'Gönderim', '']}>{data.map(t => <tr key={t.key} className="hover:bg-paper/60"><td className="td font-medium text-brand-600">{t.name}</td><td className="td text-ink-soft">{t.subject}</td><td className="td whitespace-nowrap">{t.custom ? <span className="text-xs text-ink-soft">Editör elle gönderir</span> : <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-brand-600" checked={!!t.auto} disabled={act.busy} onChange={() => toggle(t)} /> Otomatik</label>}</td>
             <td className="td space-x-4 whitespace-nowrap text-right"><button className={linkBtn} onClick={() => setEdit(t)}>Düzenle</button>{!!t.custom && <button className={dangerBtn} onClick={() => del(t)}>{sure === t.key ? 'Emin misiniz? Sil' : 'Sil'}</button>}</td></tr>)}</DT>
         )}
+        {status && (
+          <section className="card">
+            <h2 className="font-serif text-lg font-semibold text-brand-600">Gerçek gönderim: {status.ready ? 'açık' : 'kapalı'}</h2>
+            <p className="mt-1 text-sm text-ink-soft">{status.ready ? `Mailler ${status.from} adresinden gönderiliyor.` : status.problem ? `${status.problem}. Mailler yalnızca aşağıdaki kutuda görünür.` : 'Bilgiler tamam. Başlatmak için Sistem Ayarları’nda modu live yapın.'}{status.from_env.length > 0 && ' Bilgilerin bir kısmı sunucunun ortam değişkenlerinden geliyor; onlar Sistem Ayarları’ndan önceliklidir.'}</p>
+            <form onSubmit={test} className="mt-4 flex flex-wrap gap-3">
+              <input type="email" required name="mail_test" aria-label="Deneme mailinin gideceği adres" placeholder="Kendi mail adresiniz" className="input max-w-xs" value={to} onChange={e => setTo(e.target.value)} />
+              <button className="btn-ghost" disabled={act.busy || !!status.problem}>Deneme maili gönder</button>
+            </form>
+          </section>
+        )}
         <section>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-serif text-xl font-semibold text-brand-600">Giden kutusu <span className="font-sans text-sm font-normal text-ink-soft">(simülasyon — gerçek mail gitmez)</span></h2><button className="btn-ghost text-xs" onClick={reloadBox}>Yenile</button></div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-serif text-xl font-semibold text-brand-600">Giden kutusu</h2><button className="btn-ghost text-xs" onClick={reloadBox}>Yenile</button></div>
           {outbox?.length ? (
-            <DT head={['Tarih', 'Alıcı', 'Konu', 'Durum']}>{outbox.map(m => <tr key={m.id} title={m.body}><td className="td whitespace-nowrap text-xs text-ink-soft">{fmtDateTime(m.created_at)}</td><td className="td">{m.to_email}</td><td className="td">{m.subject}</td><td className="td"><span className={`${pill} bg-gray-100 text-gray-700`}>{m.status}</span></td></tr>)}</DT>
+            <DT head={['Tarih', 'Alıcı', 'Konu', 'Durum']}>{outbox.map(m => <tr key={m.id} title={m.body}><td className="td whitespace-nowrap text-xs text-ink-soft">{fmtDateTime(m.created_at)}</td><td className="td">{m.to_email}</td><td className="td">{m.subject}</td><td className="td"><span className={`${pill} ${m.status === 'sent' ? 'bg-emerald-50 text-emerald-800' : m.status === 'failed' ? 'bg-accent-600/10 text-accent-600' : 'bg-gray-100 text-gray-700'}`}>{MAIL_STATUS[m.status] || m.status}</span>{m.error && <p className="mt-1 max-w-xs text-xs text-ink-soft">{m.error}</p>}{m.status === 'failed' && <button className={`${linkBtn} mt-1 block`} disabled={act.busy} onClick={() => retry(m)}>Yeniden dene</button>}</td></tr>)}</DT>
           ) : <Empty>Henüz mail üretilmedi.</Empty>}
         </section>
       </div>
@@ -274,7 +289,7 @@ const GROUPS = [
   ['Ana sayfa yazıları', [['home_title', 'Büyük başlık', 'long'], ['home_intro', 'Tanıtım yazısı', 'long'], ['home_about_title', 'Dergi kimliği başlığı', 'long'], ['home_about_text', 'Dergi kimliği yazısı', 'long']]],
   ['Hakem davetleri', [['invite_remind_days', 'Kaç gün yanıt gelmezse hatırlatma maili gitsin?', 'number'], ['invite_expire_days', 'Hatırlatmadan kaç gün sonra davet kapansın?', 'number'], ['auto_reassign', 'Ret veya yanıtsızlıkta sıradaki uygun hakemi otomatik davet et', ['kapalı', 'açık']]]],
   ['Hazır red gerekçeleri', [['reject_reasons', 'Her satıra bir gerekçe yazın: “Kısa ad: Yazara gidecek açıklama”', 'long']]],
-  ['Mail sunucusu', [['mail_mode', 'Mod', ['simulate', 'live']], ['smtp_host', 'SMTP sunucu'], ['smtp_port', 'Port'], ['smtp_user', 'Kullanıcı'], ['smtp_password', 'Şifre', 'password'], ['mail_from', 'Gönderen adres']]],
+  ['Mail gönderimi', [['mail_mode', 'Mod (live: mailler gerçekten gider)', ['simulate', 'live']], ['mail_from', 'Gönderen adres (örneğin noreply@dergi-alan-adiniz)'], ['mail_provider', 'Gönderim yolu', ['smtp', 'brevo']], ['brevo_api_key', 'Brevo API anahtarı (yol brevo ise)', 'password'], ['smtp_host', 'SMTP sunucu'], ['smtp_port', 'SMTP portu'], ['smtp_user', 'SMTP kullanıcısı'], ['smtp_password', 'SMTP şifresi', 'password']]],
   ['Crossref', [['crossref_mode', 'Mod', ['simulate', 'live']], ['crossref_prefix', 'DOI öneki'], ['crossref_username', 'Kullanıcı adı'], ['crossref_password', 'Şifre / API anahtarı', 'password'], ['crossref_depositor_email', 'Depositor e-posta']]],
   ['Zenodo', [['zenodo_mode', 'Mod', ['simulate', 'live']], ['zenodo_token', 'API token', 'password'], ['zenodo_license', 'Lisans']]],
 ];
@@ -287,7 +302,7 @@ export function AdminSettings() {
   const check = async () => { const r = await act.run(() => api.post('/admin/run-reminders')); if (r) act.setOk(`Davetler kontrol edildi: ${r.reminded} hatırlatma gönderildi, ${r.expired} davet kapandı.`); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   return (
     <>
-      <Header title="Sistem ayarları" sub="Bu prototipte tüm dış servisler 'simulate' modunda çalışır; 'live' seçimi yalnızca yapılandırmayı saklar." />
+      <Header title="Sistem ayarları" sub="Mail gönderimi, 'live' seçilip bilgiler girilince gerçekten çalışır. Crossref ve Zenodo bu sürümde yalnızca simülasyondur." />
       <form onSubmit={save} className="mx-auto max-w-4xl space-y-6"><Msgs act={act} />
         {GROUPS.map(([title, fields]) => (
           <Section key={title} title={title}>

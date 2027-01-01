@@ -24,4 +24,4 @@ export const RESPONSE_COUNTS = [
   cnt("ra.status='completed'", 'reviews_completed'),
 ].join(',\n');
 
-export const SECRET_KEYS = ['smtp_password', 'crossref_password', 'zenodo_token'];
+export const SECRET_KEYS = ['smtp_password', 'brevo_api_key', 'crossref_password', 'zenodo_token'];

@@ -4,6 +4,8 @@ import bcrypt from 'bcryptjs';
 import { all, get, run, getSetting, setSetting } from '../db/index.js';
 import { requireRole } from '../middleware/auth.js';
 import { runReminders } from '../services/assignments.js';
+import { flushOutbox } from '../services/mailService.js';
+import { deliver, isEmail, isReserved, mailStatus } from '../services/mailTransport.js';
 import { httpError } from '../services/stateMachine.js';
 import { registerDoi } from '../services/crossrefService.js';
 import { archiveArticle } from '../services/zenodoService.js';
@@ -63,6 +65,20 @@ r.delete('/mail-templates/:key', h((req, res) => {
 }));
 r.post('/run-reminders', h((_req, res) => res.json(runReminders())));
 r.get('/mail-outbox', h((_req, res) => res.json(all('SELECT * FROM mail_outbox ORDER BY id DESC LIMIT 100'))));
+r.get('/mail-status', h((_req, res) => res.json(mailStatus())));
+// Deneme maili: gerçek gönderim kapalıyken de ayarları sınamak için hemen yollanır.
+r.post('/mail-test', (req, res, next) => {
+  const to = String(req.body?.to ?? '').trim();
+  if (!isEmail(to) || isReserved(to)) return next(httpError(400, 'Kendi gerçek mail adresinizi yazın'));
+  deliver({ to, subject: `[${getSetting('journal_name')}] Deneme maili`, body: 'Bu bir deneme mailidir. Bunu okuyorsanız mail ayarları doğru çalışıyor.' })
+    .then(() => res.json({ ok: true }), e => next(httpError(502, `Mail gönderilemedi: ${e.message}`)));
+});
+r.post('/mail-outbox/:id/retry', h((req, res) => {
+  if (!mailStatus().ready) throw httpError(400, 'Gerçek gönderim kapalı veya ayarlar eksik');
+  if (!run("UPDATE mail_outbox SET status='queued', tries=0, error=NULL WHERE id=? AND status='failed'", Number(req.params.id)).changes) throw httpError(400, 'Yalnızca gönderilemeyen mailler yeniden denenir');
+  flushOutbox().catch(e => console.error('Mail kuyruğu:', e.message));
+  res.json({ ok: true });
+}));
 
 // ---- Kullanıcı / editör yönetimi ----
 const withRoles = (u) => ({ ...u, roles: all('SELECT role FROM user_roles WHERE user_id=?', u.id).map(x => x.role) });
@@ -115,6 +131,8 @@ r.put('/settings', h((req, res) => {
     const v = req.body?.[k];
     if (v !== undefined && !/^\d{1,3}$/.test(String(v).trim())) throw httpError(400, 'Hatırlatma süreleri 0-999 arası tam gün olmalı');
   }
+  const from = req.body?.mail_from;
+  if (from && !isEmail(String(from).trim())) throw httpError(400, 'Gönderen adres geçerli bir mail adresi olmalı');
   for (const [k, v] of Object.entries(req.body || {})) {
     if (SECRET_KEYS.includes(k) && v === '********') continue; // değişmedi
     setSetting(k, v);
@@ -153,7 +171,7 @@ r.get('/stats', h((_req, res) => {
     users: get('SELECT COUNT(*) c FROM users').c,
     articles: get('SELECT COUNT(*) c FROM articles').c,
     byStatus: all('SELECT status, COUNT(*) c FROM articles GROUP BY status'),
-    mail_mode: getSetting('mail_mode'),
+    mail_mode: mailStatus().ready ? 'live' : 'simulate',
   });
 }));
 

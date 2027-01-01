@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS mail_templates (
   custom INTEGER NOT NULL DEFAULT 0    -- yöneticinin eklediği, editörün elle gönderdiği şablon
 );
 
--- Simüle edilen giden mail kutusu
+-- Giden mail kutusu
 CREATE TABLE IF NOT EXISTS mail_outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   to_email TEXT NOT NULL,
@@ -148,6 +148,9 @@ CREATE TABLE IF NOT EXISTS mail_outbox (
   body TEXT NOT NULL,
   template_key TEXT,
   status TEXT NOT NULL DEFAULT 'simulated',
+  tries INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  sent_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

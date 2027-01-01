@@ -30,6 +30,14 @@ for (const c of ['reminded_at', 'expired_at', 'file_name', 'file_path']) {
 }
 if (!hasCol('mail_templates', 'auto')) db.exec('ALTER TABLE mail_templates ADD COLUMN auto INTEGER NOT NULL DEFAULT 1');
 if (!hasCol('mail_templates', 'custom')) db.exec('ALTER TABLE mail_templates ADD COLUMN custom INTEGER NOT NULL DEFAULT 0');
+if (!hasCol('mail_outbox', 'tries')) {
+  db.exec(`
+    ALTER TABLE mail_outbox ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE mail_outbox ADD COLUMN error TEXT;
+    ALTER TABLE mail_outbox ADD COLUMN sent_at TEXT;
+    UPDATE mail_outbox SET status = 'simulated' WHERE status = 'queued';
+  `); // gerçek gönderim yokken biriken eski mailler sonradan yollanmasın
+}
 if (!hasCol('pages', 'in_menu')) {
   db.exec(`
     ALTER TABLE pages ADD COLUMN in_menu INTEGER NOT NULL DEFAULT 0;
